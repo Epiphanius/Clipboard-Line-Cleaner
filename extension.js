@@ -202,6 +202,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._prefsItem.connectObject('activate', () => { this._extension.openPreferences(); }, this);
         this.menu.addMenuItem(this._prefsItem);
 
+        this._hoverOpenTimeoutId = null;
         this._hoverCloseTimeoutId = null;
         this._openedByHover = false;
         this._setupMenuTriggerBehavior();
@@ -218,13 +219,20 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 if (this._settings.get_string('menu-trigger-mode') !== 'hover')
                     return Clutter.EVENT_PROPAGATE;
                 this._cancelHoverCloseTimer();
-                if (!this.menu.isOpen) {
-                    this._openedByHover = true;
-                    this.menu.open(true);
+                if (!this.menu.isOpen && !this._hoverOpenTimeoutId) {
+                    this._hoverOpenTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
+                        this._hoverOpenTimeoutId = null;
+                        if (this._settings.get_string('menu-trigger-mode') === 'hover' && this.hover && !this.menu.isOpen) {
+                            this._openedByHover = true;
+                            this.menu.open(false);
+                        }
+                        return GLib.SOURCE_REMOVE;
+                    });
                 }
                 return Clutter.EVENT_PROPAGATE;
             },
             'leave-event', () => {
+                this._cancelHoverOpenTimer();
                 if (this._settings.get_string('menu-trigger-mode') === 'hover')
                     this._scheduleHoverClose();
                 return Clutter.EVENT_PROPAGATE;
@@ -263,6 +271,13 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             }
         }
         return super.vfunc_event(event);
+    }
+
+    _cancelHoverOpenTimer() {
+        if (this._hoverOpenTimeoutId) {
+            GLib.source_remove(this._hoverOpenTimeoutId);
+            this._hoverOpenTimeoutId = null;
+        }
     }
 
     _cancelHoverCloseTimer() {
@@ -997,6 +1012,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._webNoteItem.disconnectObject(this);
         for (const item of this._docItems)
             item.disconnectObject(this);
+        this._cancelHoverOpenTimer();
         this._cancelHoverCloseTimer();
         this.disconnectObject(this);
         this.menu.box.disconnectObject(this);
