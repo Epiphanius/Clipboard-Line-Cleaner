@@ -2,3 +2,11 @@
 .clc-button-row { spacing: 6px; }
 .clc-mini-btn { padding: 4px 8px; min-width: 0; border-radius: 6px; }
 .clc-btn-icon { margin-right: 4px; }
+
+.clc-sr-entry {
+    min-width: 92px;
+    max-width: 120px;
+    padding: 4px 8px;
+    margin-right: 4px;
+    font-size: 0.9em;
+}

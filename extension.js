@@ -21,10 +21,20 @@ import Pango from 'gi://Pango';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Extension, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+
+const SEARCH_TEMPLATES = {
+    duckduckgo: 'https://duckduckgo.com/?q={query}',
+    startpage: 'https://www.startpage.com/sp/search?query={query}',
+    google: 'https://www.google.com/search?q={query}',
+    brave: 'https://search.brave.com/search?q={query}',
+    wikipedia: 'https://en.wikipedia.org/w/index.php?search={query}',
+};
 
 const SOCIAL_CONFIGS = {
     mastodon: { label: 'Mastodon', iconName: 'mail-send-symbolic', maxChars: 500 },
@@ -84,7 +94,8 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             this
         );
 
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this._docsSepTop = new PopupMenu.PopupSeparatorMenuItem();
+        this.menu.addMenuItem(this._docsSepTop);
 
         this._docItems = [];
         for (let i = 1; i <= 3; i++) {
@@ -111,6 +122,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 },
                 `changed::${prefix}-path`, () => {
                     docSwitch.label.set_text(this._getDocMenuLabel(i));
+                    this._updateDocumentsVisibility();
                 },
                 `changed::${prefix}-prepend`, () => {
                     docSwitch.label.set_text(this._getDocMenuLabel(i));
@@ -122,7 +134,8 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             this._docItems.push(docSwitch);
         }
 
-        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        this._docsSepBottom = new PopupMenu.PopupSeparatorMenuItem();
+        this.menu.addMenuItem(this._docsSepBottom);
 
         this._socialRowItem = this._createCompactRowItem();
         this.menu.addMenuItem(this._socialRowItem);
@@ -132,12 +145,9 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this.menu.addMenuItem(this._appsRowItem);
         this._rebuildAppsRow();
 
-        this._scriptItem = new PopupMenu.PopupMenuItem('');
-        this._scriptItem.connectObject('activate', () => {
-            this._runCustomScript();
-        }, this);
-        this.menu.addMenuItem(this._scriptItem);
-        this._updateScriptItem();
+        this._scriptsRowItem = this._createCompactRowItem();
+        this.menu.addMenuItem(this._scriptsRowItem);
+        this._rebuildScriptsRow();
 
         this._quickActionSep = new PopupMenu.PopupSeparatorMenuItem();
         this.menu.addMenuItem(this._quickActionSep);
@@ -150,7 +160,9 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             'changed::app-slot-1', () => { this._rebuildAppsRow(); this._updateQuickActionSeparator(); },
             'changed::app-slot-2', () => { this._rebuildAppsRow(); this._updateQuickActionSeparator(); },
             'changed::app-slot-3', () => { this._rebuildAppsRow(); this._updateQuickActionSeparator(); },
-            'changed::custom-script-path', () => { this._updateScriptItem(); this._updateQuickActionSeparator(); },
+            'changed::custom-script-path', () => { this._rebuildScriptsRow(); this._updateQuickActionSeparator(); },
+            'changed::custom-script-2-path', () => { this._rebuildScriptsRow(); this._updateQuickActionSeparator(); },
+            'changed::custom-script-3-path', () => { this._rebuildScriptsRow(); this._updateQuickActionSeparator(); },
             this
         );
 
@@ -158,13 +170,31 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._cleanNowItem.connectObject('activate', () => { this._cleanClipboardNow(); }, this);
         this.menu.addMenuItem(this._cleanNowItem);
 
-        this._composeEmailItem = new PopupMenu.PopupMenuItem(_('Compose email from clipboard'));
-        this._composeEmailItem.connectObject('activate', () => { this._composeEmailFromClipboard(); }, this);
-        this.menu.addMenuItem(this._composeEmailItem);
+        this._utilityRowItem = this._createCompactRowItem();
+        this.menu.addMenuItem(this._utilityRowItem);
+        this._rebuildUtilityRow();
+
+        this._srRowItem = this._createSearchReplaceRow();
+        this.menu.addMenuItem(this._srRowItem);
+        this._updateSearchReplaceVisibility();
+
+        this._settings.connectObject(
+            'changed::mailto-enabled', () => { this._rebuildUtilityRow(); },
+            'changed::urls-enabled', () => { this._rebuildUtilityRow(); },
+            'changed::print-enabled', () => { this._rebuildUtilityRow(); },
+            'changed::search-enabled', () => { this._rebuildUtilityRow(); },
+            'changed::search-replace-enabled', () => { this._updateSearchReplaceVisibility(); },
+            this
+        );
 
         this._webNoteItem = new PopupMenu.PopupMenuItem(_('Send clipboard to web note'));
         this._webNoteItem.connectObject('activate', () => { this._sendClipboardToWebNote(); }, this);
         this.menu.addMenuItem(this._webNoteItem);
+        this._updateWebNoteVisibility();
+        this._updateDocumentsVisibility();
+        this._settings.connectObject('changed::webnote-provider', () => {
+            this._updateWebNoteVisibility();
+        }, this);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
@@ -172,10 +202,179 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._prefsItem.connectObject('activate', () => { this._extension.openPreferences(); }, this);
         this.menu.addMenuItem(this._prefsItem);
 
+        this._hoverCloseTimeoutId = null;
+        this._openedByHover = false;
+        this._setupMenuTriggerBehavior();
+
         this._clipboard = St.Clipboard.get_default();
         this._clipboardTimeoutId = null;
         this._lastClipboardText = '';
         this._startMonitoring();
+    }
+
+    _setupMenuTriggerBehavior() {
+        this.connectObject(
+            'enter-event', () => {
+                if (this._settings.get_string('menu-trigger-mode') !== 'hover')
+                    return Clutter.EVENT_PROPAGATE;
+                this._cancelHoverCloseTimer();
+                if (!this.menu.isOpen) {
+                    this._openedByHover = true;
+                    this.menu.open(true);
+                }
+                return Clutter.EVENT_PROPAGATE;
+            },
+            'leave-event', () => {
+                if (this._settings.get_string('menu-trigger-mode') === 'hover')
+                    this._scheduleHoverClose();
+                return Clutter.EVENT_PROPAGATE;
+            },
+            this
+        );
+
+        this.menu.box.connectObject(
+            'enter-event', () => {
+                this._cancelHoverCloseTimer();
+                return Clutter.EVENT_PROPAGATE;
+            },
+            'leave-event', () => {
+                if (this._settings.get_string('menu-trigger-mode') === 'hover')
+                    this._scheduleHoverClose();
+                return Clutter.EVENT_PROPAGATE;
+            },
+            this
+        );
+
+        this.menu.connectObject('open-state-changed', (_menu, isOpen) => {
+            if (!isOpen) {
+                this._openedByHover = false;
+                this._cancelHoverCloseTimer();
+            }
+        }, this);
+    }
+
+    vfunc_event(event) {
+        if (this._settings.get_string('menu-trigger-mode') === 'hover') {
+            const type = event.type();
+            if ((type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN) &&
+                this.menu.isOpen && this._openedByHover) {
+                this._openedByHover = false;
+                return Clutter.EVENT_STOP;
+            }
+        }
+        return super.vfunc_event(event);
+    }
+
+    _cancelHoverCloseTimer() {
+        if (this._hoverCloseTimeoutId) {
+            GLib.source_remove(this._hoverCloseTimeoutId);
+            this._hoverCloseTimeoutId = null;
+        }
+    }
+
+    _scheduleHoverClose() {
+        this._cancelHoverCloseTimer();
+        this._hoverCloseTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
+            this._hoverCloseTimeoutId = null;
+            if (this._settings.get_string('menu-trigger-mode') !== 'hover' || !this.menu.isOpen)
+                return GLib.SOURCE_REMOVE;
+            const focus = global.stage.get_key_focus();
+            const typingInEntry = focus === this._findEntry?.clutter_text || focus === this._replaceEntry?.clutter_text;
+            if (this.hover || this.menu.box.hover || typingInEntry)
+                return GLib.SOURCE_REMOVE;
+            this.menu.close(true);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _createSearchReplaceRow() {
+        const item = new PopupMenu.PopupBaseMenuItem({
+            reactive: false,
+            can_focus: false,
+            style_class: 'clc-compact-row',
+        });
+        const box = new St.BoxLayout({ x_expand: true, style_class: 'clc-button-row' });
+
+        this._findEntry = new St.Entry({
+            hint_text: _('Find...'),
+            text: this._settings.get_string('search-replace-find'),
+            can_focus: true,
+            x_expand: true,
+            style_class: 'clc-sr-entry',
+        });
+        this._replaceEntry = new St.Entry({
+            hint_text: _('Replace...'),
+            text: this._settings.get_string('search-replace-with'),
+            can_focus: true,
+            x_expand: true,
+            style_class: 'clc-sr-entry',
+        });
+
+        this._findEntry.clutter_text.connect('text-changed', () => {
+            this._settings.set_string('search-replace-find', this._findEntry.get_text());
+        });
+        this._replaceEntry.clutter_text.connect('text-changed', () => {
+            this._settings.set_string('search-replace-with', this._replaceEntry.get_text());
+        });
+        this._replaceEntry.clutter_text.connect('activate', () => {
+            this._applySearchReplace();
+        });
+
+        const applyBtn = new St.Button({
+            style_class: 'button clc-mini-btn',
+            can_focus: true,
+        });
+        const inner = new St.BoxLayout({
+            x_align: Clutter.ActorAlign.CENTER,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        inner.add_child(new St.Icon({
+            icon_name: 'edit-find-replace-symbolic',
+            icon_size: 15,
+            style_class: 'clc-btn-icon',
+        }));
+        inner.add_child(new St.Label({
+            text: _('Replace'),
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        applyBtn.set_child(inner);
+        applyBtn.connect('clicked', () => this._applySearchReplace());
+
+        box.add_child(this._findEntry);
+        box.add_child(this._replaceEntry);
+        box.add_child(applyBtn);
+        item.add_child(box);
+        return item;
+    }
+
+    _updateSearchReplaceVisibility() {
+        this._srRowItem.visible = this._settings.get_boolean('search-replace-enabled');
+    }
+
+    _applySearchReplace() {
+        const findStr = this._findEntry.get_text();
+        if (!findStr) {
+            Main.notify(_('Clipboard Line Cleaner'), _('Enter text to find first'));
+            return;
+        }
+        const replaceStr = this._replaceEntry.get_text();
+        this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
+            if (!text) {
+                Main.notify(_('Clipboard Line Cleaner'), _('Clipboard is empty'));
+                return;
+            }
+            const parts = text.split(findStr);
+            const count = parts.length - 1;
+            if (count === 0) {
+                this._notifyInfo(_(`No occurrences of "${findStr}" found`));
+                return;
+            }
+            const updated = parts.join(replaceStr);
+            this._clipboard.set_text(St.ClipboardType.CLIPBOARD, updated);
+            this._lastClipboardText = updated;
+            this.menu.close();
+            this._notifyInfo(_(`Replaced ${count} occurrence(s)`));
+        });
     }
 
     _createCompactRowItem() {
@@ -190,8 +389,17 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         return item;
     }
 
+    _truncateButtonLabel(text, slotCount) {
+        const limits = { 1: 28, 2: 16, 3: 11, 4: 8 };
+        const maxLen = limits[slotCount] ?? 8;
+        if (!text || text.length <= maxLen)
+            return text;
+        return `${text.slice(0, Math.max(1, maxLen - 1))}…`;
+    }
+
     _populateCompactRow(rowItem, slots) {
         rowItem._box.destroy_all_children();
+        const count = slots.length;
         for (const slot of slots) {
             const btn = new St.Button({
                 style_class: 'button clc-mini-btn',
@@ -210,7 +418,10 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                     style_class: 'clc-btn-icon',
                 }));
             }
-            const label = new St.Label({ text: slot.label, y_align: Clutter.ActorAlign.CENTER });
+            const label = new St.Label({
+                text: this._truncateButtonLabel(slot.label, count),
+                y_align: Clutter.ActorAlign.CENTER,
+            });
             label.clutter_text.set_ellipsize(Pango.EllipsizeMode.END);
             inner.add_child(label);
             btn.set_child(inner);
@@ -234,6 +445,19 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._populateCompactRow(this._socialRowItem, slots);
     }
 
+    _rebuildUtilityRow() {
+        const slots = [];
+        if (this._settings.get_boolean('mailto-enabled'))
+            slots.push({ label: _('Email'), iconName: 'mail-unread-symbolic', onClick: () => this._composeEmailFromClipboard() });
+        if (this._settings.get_boolean('urls-enabled'))
+            slots.push({ label: _('URLs'), iconName: 'web-browser-symbolic', onClick: () => this._openUrlsFromClipboard() });
+        if (this._settings.get_boolean('print-enabled'))
+            slots.push({ label: _('Print'), iconName: 'printer-symbolic', onClick: () => this._printClipboardPreview() });
+        if (this._settings.get_boolean('search-enabled'))
+            slots.push({ label: _('Search'), iconName: 'system-search-symbolic', onClick: () => this._searchClipboardInBrowser() });
+        this._populateCompactRow(this._utilityRowItem, slots);
+    }
+
     _rebuildAppsRow() {
         const slots = [];
         for (let i = 1; i <= 3; i++) {
@@ -252,8 +476,8 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._populateCompactRow(this._appsRowItem, slots);
     }
 
-    _parseCustomScriptCommand() {
-        const rawCmd = this._settings.get_string('custom-script-path').trim();
+    _parseCustomScriptCommand(key = 'custom-script-path') {
+        const rawCmd = this._settings.get_string(key).trim();
         if (!rawCmd)
             return null;
         try {
@@ -268,25 +492,58 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         }
     }
 
-    _updateScriptItem() {
-        const argv = this._parseCustomScriptCommand();
-        if (!argv) {
-            const rawCmd = this._settings.get_string('custom-script-path').trim();
-            if (!rawCmd) {
-                this._scriptItem.visible = false;
-                return;
+    _rebuildScriptsRow() {
+        const keys = ['custom-script-path', 'custom-script-2-path', 'custom-script-3-path'];
+        const slots = [];
+        for (const key of keys) {
+            const rawCmd = this._settings.get_string(key).trim();
+            if (!rawCmd)
+                continue;
+            const argv = this._parseCustomScriptCommand(key);
+            if (!argv) {
+                slots.push({
+                    label: _('(invalid)'),
+                    iconName: 'dialog-warning-symbolic',
+                    onClick: () => this._runCustomScript(key),
+                });
+            } else {
+                slots.push({
+                    label: GLib.path_get_basename(argv[0]),
+                    iconName: 'utilities-terminal-symbolic',
+                    onClick: () => this._runCustomScript(key),
+                });
             }
-            this._scriptItem.label.set_text(_('Run script: (invalid command)'));
-            this._scriptItem.visible = true;
-            return;
         }
-        this._scriptItem.label.set_text(_(`Run script: ${GLib.path_get_basename(argv[0])}`));
-        this._scriptItem.visible = true;
+        this._populateCompactRow(this._scriptsRowItem, slots);
+    }
+
+    _notifyInfo(message) {
+        if (!this._settings.get_boolean('silent-mode'))
+            Main.notify(_('Clipboard Line Cleaner'), message);
+    }
+
+    _updateDocumentsVisibility() {
+        let anyConfigured = false;
+        for (let i = 1; i <= 3; i++) {
+            const hasPath = this._settings.get_string(`doc${i}-path`).trim().length > 0;
+            this._docItems[i - 1].visible = hasPath;
+            if (hasPath)
+                anyConfigured = true;
+        }
+        this._docsSepTop.visible = anyConfigured;
+        this._docsSepBottom.visible = anyConfigured;
+        if (this._cleanNowItem)
+            this._cleanNowItem.visible = anyConfigured;
+    }
+
+    _updateWebNoteVisibility() {
+        const provider = this._settings.get_string('webnote-provider').trim();
+        this._webNoteItem.visible = provider !== 'none' && provider !== '';
     }
 
     _updateQuickActionSeparator() {
         this._quickActionSep.visible =
-            this._socialRowItem.visible || this._appsRowItem.visible || this._scriptItem.visible;
+            this._socialRowItem.visible || this._appsRowItem.visible || this._scriptsRowItem.visible;
     }
 
     _postToSocial(platformId) {
@@ -324,7 +581,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 const msg = postText.length > cfg.maxChars
                     ? _(`Opened ${cfg.label} (note: text is ${postText.length}/${cfg.maxChars} chars)`)
                     : _(`Opened ${cfg.label} composer`);
-                Main.notify(_('Clipboard Line Cleaner'), msg);
+                this._notifyInfo(msg);
             } catch (e) {
                 console.error(`[ClipboardLineCleaner] Failed to open social URL: ${e.message}`);
                 Main.notify(_('Clipboard Line Cleaner'), _(`Could not open browser: ${e.message}`));
@@ -346,10 +603,10 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                     GLib.close(fd);
                     GLib.file_set_contents(tmpPath, preparedText);
                     appInfo.launch([Gio.File.new_for_path(tmpPath)], null);
-                    Main.notify(_('Clipboard Line Cleaner'), _(`Opened text file in ${appInfo.get_display_name()}`));
+                    this._notifyInfo(_(`Opened text file in ${appInfo.get_display_name()}`));
                 } else {
                     appInfo.launch([], null);
-                    Main.notify(_('Clipboard Line Cleaner'), _(`Opened ${appInfo.get_display_name()} — press Ctrl+V to paste`));
+                    this._notifyInfo(_(`Opened ${appInfo.get_display_name()} — press Ctrl+V to paste`));
                 }
             } catch (e) {
                 console.error(`[ClipboardLineCleaner] Failed to launch app: ${e.message}`);
@@ -358,13 +615,13 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         });
     }
 
-    _runCustomScript() {
-        const rawCmd = this._settings.get_string('custom-script-path').trim();
+    _runCustomScript(key = 'custom-script-path') {
+        const rawCmd = this._settings.get_string(key).trim();
         if (!rawCmd) {
             Main.notify(_('Clipboard Line Cleaner'), _('No custom script configured in Preferences'));
             return;
         }
-        const argv = this._parseCustomScriptCommand();
+        const argv = this._parseCustomScriptCommand(key);
         if (!argv) {
             Main.notify(_('Clipboard Line Cleaner'), _('Invalid script command syntax in Preferences'));
             return;
@@ -386,7 +643,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                         const [, , stderr] = subproc.communicate_utf8_finish(res);
                         const scriptName = GLib.path_get_basename(binPath);
                         if (subproc.get_successful()) {
-                            Main.notify(_('Clipboard Line Cleaner'), _(`Sent clipboard to ${scriptName}`));
+                            this._notifyInfo(_(`Sent clipboard to ${scriptName}`));
                         } else {
                             const firstErr = (stderr || '').trim().split('\n')[0] || `exit code ${subproc.get_exit_status()}`;
                             Main.notify(_('Clipboard Line Cleaner'), _(`${scriptName} failed: ${firstErr}`));
@@ -439,7 +696,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 if (cleanedText !== text) {
                     this._clipboard.set_text(St.ClipboardType.CLIPBOARD, cleanedText);
                     this._lastClipboardText = cleanedText;
-                    Main.notify(_('Clipboard Line Cleaner'), _('Clipboard text cleaned'));
+                    this._notifyInfo(_('Clipboard text cleaned'));
                 }
                 this._saveToEnabledDocuments(cleanedText);
             }
@@ -476,13 +733,93 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 if (cleanedText !== text) {
                     this._clipboard.set_text(St.ClipboardType.CLIPBOARD, cleanedText);
                     this._lastClipboardText = cleanedText;
-                    Main.notify(_('Clipboard Line Cleaner'), _('Cleaned clipboard text manually'));
+                    this._notifyInfo(_('Cleaned clipboard text manually'));
                 } else {
-                    Main.notify(_('Clipboard Line Cleaner'), _('Clipboard text is already clean'));
+                    this._notifyInfo(_('Clipboard text is already clean'));
                 }
                 this._saveToEnabledDocuments(cleanedText);
             } else {
                 Main.notify(_('Clipboard Line Cleaner'), _('Clipboard is empty'));
+            }
+        });
+    }
+
+    _openUrlsFromClipboard() {
+        this._withPreparedClipboardText(false, (text) => {
+            const matches = text.match(/https?:\/\/[^\s<>"{}|\^`\[\]]+/gi) || [];
+            const seen = new Set();
+            const urls = [];
+            for (const raw of matches) {
+                const cleaned = raw.replace(/[),.;:!?]+$/, '');
+                if (cleaned && !seen.has(cleaned)) {
+                    seen.add(cleaned);
+                    urls.push(cleaned);
+                }
+            }
+            if (urls.length === 0) {
+                Main.notify(_('Clipboard Line Cleaner'), _('No URLs found in clipboard'));
+                return;
+            }
+            const limit = 5;
+            const toOpen = urls.slice(0, limit);
+            let opened = 0;
+            for (const url of toOpen) {
+                try {
+                    Gio.AppInfo.launch_default_for_uri(url, null);
+                    opened++;
+                } catch (e) {
+                    console.error(`[ClipboardLineCleaner] Failed to open URL ${url}: ${e.message}`);
+                }
+            }
+            if (opened > 0) {
+                const extra = urls.length > limit ? ` (${urls.length - limit} more skipped)` : '';
+                this._notifyInfo(_(`Opened ${opened} URL(s) in browser${extra}`));
+            }
+        });
+    }
+
+    _printClipboardPreview() {
+        this._withPreparedClipboardText(true, (preparedText) => {
+            try {
+                const [fd, tmpPath] = GLib.file_open_tmp('clc-print-preview-XXXXXX.txt');
+                GLib.close(fd);
+                GLib.file_set_contents(tmpPath, preparedText);
+                const uri = Gio.File.new_for_path(tmpPath).get_uri();
+                Gio.AppInfo.launch_default_for_uri(uri, null);
+                this._notifyInfo(_('Opened print-ready preview — press Ctrl+P to print'));
+            } catch (e) {
+                console.error(`[ClipboardLineCleaner] Failed to open print preview: ${e.message}`);
+                Main.notify(_('Clipboard Line Cleaner'), _(`Could not open print preview: ${e.message}`));
+            }
+        });
+    }
+
+    _searchClipboardInBrowser() {
+        this._withPreparedClipboardText(true, (preparedText) => {
+            const query = preparedText.replace(/\s+/g, ' ').trim();
+            if (!query) {
+                Main.notify(_('Clipboard Line Cleaner'), _('Clipboard is empty'));
+                return;
+            }
+            const engineId = this._settings.get_string('search-engine').trim();
+            let template = SEARCH_TEMPLATES[engineId] || SEARCH_TEMPLATES.duckduckgo;
+            if (engineId === 'custom') {
+                template = this._settings.get_string('search-custom-url').trim();
+                if (!/^https?:\/\//i.test(template)) {
+                    Main.notify(_('Clipboard Line Cleaner'), _('Please set a valid custom search URL in Preferences'));
+                    return;
+                }
+            }
+            const encoded = encodeURIComponent(query);
+            const targetUrl = template.includes('{query}')
+                ? template.replace(/\{query\}/g, encoded)
+                : `${template}${encoded}`;
+            try {
+                Gio.AppInfo.launch_default_for_uri(targetUrl, null);
+                this._notifyInfo(_('Opened web search in browser'));
+            } catch (e) {
+                console.error(`[ClipboardLineCleaner] Failed to launch search URL: ${e.message}`);
+                Main.notify(_('Clipboard Line Cleaner'), _(`Could not open browser: ${e.message}`));
             }
         });
     }
@@ -530,7 +867,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 const notifyMsg = provider === 'keep'
                     ? _('Opened Google Keep — click "Take a note..." and press Ctrl+V')
                     : _('Opened web note (cleaned text ready to paste)');
-                Main.notify(_('Clipboard Line Cleaner'), notifyMsg);
+                this._notifyInfo(notifyMsg);
             } catch (e) {
                 console.error(`[ClipboardLineCleaner] Failed to launch web note URL: ${e.message}`);
                 Main.notify(_('Clipboard Line Cleaner'), _(`Could not open browser: ${e.message}`));
@@ -645,7 +982,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             }
         }
         if (savedFiles.length > 0)
-            Main.notify(_('Clipboard Line Cleaner'), _(`Added text to ${savedFiles.join(', ')}`));
+            this._notifyInfo(_(`Added text to ${savedFiles.join(', ')}`));
     }
 
     destroy() {
@@ -657,11 +994,13 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._removeNewlinesItem.disconnectObject(this);
         this._prefsItem.disconnectObject(this);
         this._cleanNowItem.disconnectObject(this);
-        this._composeEmailItem.disconnectObject(this);
         this._webNoteItem.disconnectObject(this);
-        this._scriptItem.disconnectObject(this);
         for (const item of this._docItems)
             item.disconnectObject(this);
+        this._cancelHoverCloseTimer();
+        this.disconnectObject(this);
+        this.menu.box.disconnectObject(this);
+        this.menu.disconnectObject(this);
         this._settings.disconnectObject(this);
         super.destroy();
     }
@@ -671,9 +1010,21 @@ export default class ClipboardLineCleanerExtension extends Extension {
     enable() {
         this._indicator = new ClipboardLineCleaner(this);
         Main.panel.addToStatusArea(this.uuid, this._indicator);
+
+        Main.wm.addKeybinding(
+            'toggle-menu-shortcut',
+            this.getSettings(),
+            Meta.KeyBindingFlags.NONE,
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
+            () => {
+                if (this._indicator)
+                    this._indicator.menu.toggle();
+            }
+        );
     }
 
     disable() {
+        Main.wm.removeKeybinding('toggle-menu-shortcut');
         if (this._indicator) {
             this._indicator.destroy();
             this._indicator = null;

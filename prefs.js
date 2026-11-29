@@ -1,9 +1,19 @@
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
+import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 const SEPARATOR_MODES = ['newline', 'double-newline', 'timestamp', 'custom'];
+
+const SEARCH_ENGINES = [
+    { id: 'duckduckgo', label: 'DuckDuckGo', template: 'https://duckduckgo.com/?q={query}' },
+    { id: 'startpage', label: 'Startpage', template: 'https://www.startpage.com/sp/search?query={query}' },
+    { id: 'google', label: 'Google', template: 'https://www.google.com/search?q={query}' },
+    { id: 'brave', label: 'Brave Search', template: 'https://search.brave.com/search?q={query}' },
+    { id: 'wikipedia', label: 'Wikipedia', template: 'https://en.wikipedia.org/w/index.php?search={query}' },
+    { id: 'custom', label: 'Custom URL', template: '' },
+];
 
 const SOCIAL_PRESETS = [
     { id: '', label: 'None (hidden)' },
@@ -24,6 +34,87 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
             icon_name: 'document-edit-symbolic',
         });
         window.add(docsPage);
+
+        const behaviorGroup = new Adw.PreferencesGroup({
+            title: _('General Behavior'),
+        });
+        docsPage.add(behaviorGroup);
+
+        const silentRow = new Adw.SwitchRow({
+            title: _('Silent mode'),
+            subtitle: _('Suppress routine notifications after clipboard actions (errors are still shown)'),
+        });
+        settings.bind('silent-mode', silentRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        behaviorGroup.add(silentRow);
+
+        const triggerMode = settings.get_string('menu-trigger-mode');
+        const clickTriggerRow = new Adw.ActionRow({
+            title: _('Open/close menu on panel icon click'),
+            subtitle: _('Standard GNOME Shell behavior (mutually exclusive with hover mode)'),
+            activatable: true,
+        });
+        const clickRadio = new Gtk.CheckButton({
+            active: triggerMode !== 'hover',
+            valign: Gtk.Align.CENTER,
+        });
+        clickTriggerRow.add_prefix(clickRadio);
+        clickTriggerRow.set_activatable_widget(clickRadio);
+
+        const hoverTriggerRow = new Adw.ActionRow({
+            title: _('Open menu on mouse-over / close on mouse-out'),
+            subtitle: _('Opens when hovering over the top-bar icon and closes automatically when moving away'),
+            activatable: true,
+        });
+        const hoverRadio = new Gtk.CheckButton({
+            group: clickRadio,
+            active: triggerMode === 'hover',
+            valign: Gtk.Align.CENTER,
+        });
+        hoverTriggerRow.add_prefix(hoverRadio);
+        hoverTriggerRow.set_activatable_widget(hoverRadio);
+
+        clickRadio.connect('toggled', () => {
+            if (clickRadio.get_active())
+                settings.set_string('menu-trigger-mode', 'click');
+        });
+        hoverRadio.connect('toggled', () => {
+            if (hoverRadio.get_active())
+                settings.set_string('menu-trigger-mode', 'hover');
+        });
+
+        behaviorGroup.add(clickTriggerRow);
+        behaviorGroup.add(hoverTriggerRow);
+
+        const shortcutRow = new Adw.ActionRow({
+            title: _('Keyboard shortcut to toggle menu'),
+            subtitle: _('Click Set Shortcut and press your desired key combination'),
+        });
+        const currentAccel = settings.get_strv('toggle-menu-shortcut')[0] ?? '';
+        const shortcutLabel = new Gtk.ShortcutLabel({
+            accelerator: currentAccel,
+            disabled_text: _('Disabled'),
+            valign: Gtk.Align.CENTER,
+        });
+        const setShortcutBtn = new Gtk.Button({
+            label: _('Set Shortcut...'),
+            valign: Gtk.Align.CENTER,
+        });
+        setShortcutBtn.connect('clicked', () => {
+            this._openShortcutDialog(window, settings, shortcutLabel);
+        });
+        const clearShortcutBtn = new Gtk.Button({
+            icon_name: 'edit-clear-symbolic',
+            valign: Gtk.Align.CENTER,
+            tooltip_text: _('Disable keyboard shortcut'),
+        });
+        clearShortcutBtn.connect('clicked', () => {
+            settings.set_strv('toggle-menu-shortcut', []);
+            shortcutLabel.set_accelerator('');
+        });
+        shortcutRow.add_suffix(shortcutLabel);
+        shortcutRow.add_suffix(setShortcutBtn);
+        shortcutRow.add_suffix(clearShortcutBtn);
+        behaviorGroup.add(shortcutRow);
 
         const separatorGroup = new Adw.PreferencesGroup({
             title: _('Entry Separator'),
@@ -78,6 +169,7 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         this._buildSocialGroup(integrationsPage, settings);
         this._buildLocalAppsGroup(integrationsPage, window, settings);
         this._buildCustomScriptGroup(integrationsPage, window, settings);
+        this._buildUtilitiesGroup(integrationsPage, settings);
         this._buildEmailGroup(integrationsPage, settings);
         this._buildWebNoteGroup(integrationsPage, settings);
     }
@@ -272,34 +364,49 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
 
     _buildCustomScriptGroup(page, window, settings) {
         const scriptGroup = new Adw.PreferencesGroup({
-            title: _('Custom Bash Script'),
-            description: _('Run an executable script (e.g. ~/bin/clip2sh) and pipe cleaned clipboard text to its standard input (stdin).'),
+            title: _('Custom Bash Scripts'),
+            description: _('Configure up to three executable scripts (with optional arguments) shown in a single compact row. Cleaned clipboard text is piped to stdin.'),
         });
         page.add(scriptGroup);
 
-        const scriptRow = new Adw.EntryRow({ title: _('Script command (e.g. ~/bin/ct-append-closed.py -n Notes)') });
-        settings.bind('custom-script-path', scriptRow, 'text', Gio.SettingsBindFlags.DEFAULT);
-
-        const browseBtn = new Gtk.Button({
-            icon_name: 'document-open-symbolic',
-            valign: Gtk.Align.CENTER,
-            tooltip_text: _('Select executable script'),
-        });
-        browseBtn.connect('clicked', () => {
-            const dialog = new Gtk.FileDialog({ title: _('Select Executable Script') });
-            dialog.open(window, null, (dlg, res) => {
-                try {
-                    const selectedPath = dlg.open_finish(res)?.get_path();
-                    if (selectedPath) {
-                        const quoted = selectedPath.includes(' ') ? `"${selectedPath}"` : selectedPath;
-                        settings.set_string('custom-script-path', quoted);
-                    }
-                } catch (e) {}
+        const scriptKeys = ['custom-script-path', 'custom-script-2-path', 'custom-script-3-path'];
+        for (let i = 0; i < scriptKeys.length; i++) {
+            const key = scriptKeys[i];
+            const slotNum = i + 1;
+            const scriptRow = new Adw.EntryRow({
+                title: _(`Script ${slotNum} command (e.g. ~/bin/ct-append-closed.py -n Notes)`),
             });
-        });
+            settings.bind(key, scriptRow, 'text', Gio.SettingsBindFlags.DEFAULT);
 
-        scriptRow.add_suffix(browseBtn);
-        scriptGroup.add(scriptRow);
+            const browseBtn = new Gtk.Button({
+                icon_name: 'document-open-symbolic',
+                valign: Gtk.Align.CENTER,
+                tooltip_text: _(`Select executable for Script ${slotNum}`),
+            });
+            browseBtn.connect('clicked', () => {
+                const dialog = new Gtk.FileDialog({ title: _(`Select Executable for Script ${slotNum}`) });
+                dialog.open(window, null, (dlg, res) => {
+                    try {
+                        const selectedPath = dlg.open_finish(res)?.get_path();
+                        if (selectedPath) {
+                            const quoted = selectedPath.includes(' ') ? `"${selectedPath}"` : selectedPath;
+                            settings.set_string(key, quoted);
+                        }
+                    } catch (e) {}
+                });
+            });
+
+            const clearBtn = new Gtk.Button({
+                icon_name: 'edit-clear-symbolic',
+                valign: Gtk.Align.CENTER,
+                tooltip_text: _(`Clear Script ${slotNum}`),
+            });
+            clearBtn.connect('clicked', () => settings.set_string(key, ''));
+
+            scriptRow.add_suffix(browseBtn);
+            scriptRow.add_suffix(clearBtn);
+            scriptGroup.add(scriptRow);
+        }
 
         const cleanScriptRow = new Adw.SwitchRow({
             title: _('Clean text before running script'),
@@ -309,12 +416,131 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         scriptGroup.add(cleanScriptRow);
     }
 
+    _buildUtilitiesGroup(page, settings) {
+        const utilGroup = new Adw.PreferencesGroup({
+            title: _('Clipboard Utilities (URLs, Print & Web Search)'),
+            description: _('Enable quick-action buttons shown alongside Email in a single compact row in the top-bar menu.'),
+        });
+        page.add(utilGroup);
+
+        const urlsRow = new Adw.SwitchRow({
+            title: _('Show "URLs" button'),
+            subtitle: _('Find http/https links in the clipboard and open them in your browser'),
+        });
+        settings.bind('urls-enabled', urlsRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        utilGroup.add(urlsRow);
+
+        const printRow = new Adw.SwitchRow({
+            title: _('Show "Print" button'),
+            subtitle: _('Open cleaned clipboard text in a print-ready preview window'),
+        });
+        settings.bind('print-enabled', printRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        utilGroup.add(printRow);
+
+        const searchRow = new Adw.SwitchRow({
+            title: _('Show "Search" button'),
+            subtitle: _('Search the web for the cleaned clipboard text'),
+        });
+        settings.bind('search-enabled', searchRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        utilGroup.add(searchRow);
+
+        const engineModel = new Gtk.StringList();
+        for (const eng of SEARCH_ENGINES)
+            engineModel.append(_(eng.label));
+
+        const engineRow = new Adw.ComboRow({
+            title: _('Search engine'),
+            model: engineModel,
+        });
+        const currentEngine = settings.get_string('search-engine');
+        const initEngineIdx = Math.max(0, SEARCH_ENGINES.findIndex(e => e.id === currentEngine));
+        engineRow.set_selected(initEngineIdx);
+
+        const customSearchRow = new Adw.EntryRow({
+            title: _('Custom Search URL Template (use {query})'),
+            visible: SEARCH_ENGINES[initEngineIdx].id === 'custom',
+        });
+        settings.bind('search-custom-url', customSearchRow, 'text', Gio.SettingsBindFlags.DEFAULT);
+
+        engineRow.connect('notify::selected', () => {
+            const chosen = SEARCH_ENGINES[engineRow.get_selected()] ?? SEARCH_ENGINES[0];
+            settings.set_string('search-engine', chosen.id);
+            customSearchRow.set_visible(chosen.id === 'custom');
+        });
+
+        utilGroup.add(engineRow);
+        utilGroup.add(customSearchRow);
+
+        const srGroup = new Adw.PreferencesGroup({
+            title: _('Local Clipboard Find & Replace'),
+            description: _('Add inline Find and Replace text fields in the top-bar menu to modify clipboard contents locally.'),
+        });
+        page.add(srGroup);
+
+        const srEnableRow = new Adw.SwitchRow({
+            title: _('Enable Local Find & Replace row'),
+            subtitle: _('Shows Find and Replace inputs directly below the utility buttons'),
+        });
+        settings.bind('search-replace-enabled', srEnableRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        srGroup.add(srEnableRow);
+    }
+
+    _openShortcutDialog(parentWindow, settings, shortcutLabel) {
+        const dialog = new Adw.Window({
+            title: _('Set Toggle Shortcut'),
+            transient_for: parentWindow,
+            modal: true,
+            default_width: 360,
+            default_height: 180,
+        });
+        const box = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL,
+            spacing: 12,
+            margin_top: 24,
+            margin_bottom: 24,
+            margin_start: 24,
+            margin_end: 24,
+            valign: Gtk.Align.CENTER,
+        });
+        box.append(new Gtk.Label({
+            label: _('Press the new key combination now (or Esc to cancel).'),
+            wrap: true,
+        }));
+        dialog.set_content(box);
+
+        const keyController = new Gtk.EventControllerKey();
+        keyController.connect('key-pressed', (_ctrl, keyval, _keycode, state) => {
+            const mask = state & Gtk.accelerator_get_default_mod_mask();
+            if (keyval === Gdk.KEY_Escape && mask === 0) {
+                dialog.close();
+                return Gdk.EVENT_STOP;
+            }
+            if (!Gtk.accelerator_valid(keyval, mask) || mask === 0)
+                return Gdk.EVENT_STOP;
+
+            const accel = Gtk.accelerator_name(keyval, mask);
+            settings.set_strv('toggle-menu-shortcut', [accel]);
+            shortcutLabel.set_accelerator(accel);
+            dialog.close();
+            return Gdk.EVENT_STOP;
+        });
+        dialog.add_controller(keyController);
+        dialog.present();
+    }
+
     _buildEmailGroup(page, settings) {
         const emailGroup = new Adw.PreferencesGroup({
             title: _('Email Compose'),
             description: _('Configure defaults for composing an email from clipboard text. Leave subject empty to use the first line.'),
         });
         page.add(emailGroup);
+
+        const enableEmailRow = new Adw.SwitchRow({
+            title: _('Show "Email" button'),
+            subtitle: _('Display the Email quick-action button in the top-bar utility row'),
+        });
+        settings.bind('mailto-enabled', enableEmailRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        emailGroup.add(enableEmailRow);
 
         const recipientRow = new Adw.EntryRow({ title: _('Default Recipient (To)') });
         settings.bind('mailto-recipient', recipientRow, 'text', Gio.SettingsBindFlags.DEFAULT);
@@ -340,6 +566,7 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         page.add(webnoteGroup);
 
         const providers = [
+            { id: 'none', label: _('None (hidden)') },
             { id: 'keep', label: _('Google Keep') },
             { id: 'onenote', label: _('Microsoft OneNote') },
             { id: 'custom', label: _('Custom URL') },

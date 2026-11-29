@@ -1,29 +1,15 @@
 # Clipboard Line Cleaner
 
-A lightweight GNOME Shell extension (GNOME 49–51) that automatically cleans copied text in your clipboard, appends or prepends entries to `.txt` files, and provides one-click quick-launch buttons for social media intents, local applications, custom `stdin` scripts, email composition, and web notes.
+A modular GNOME Shell extension (GNOME 49–51) that automatically cleans copied text and provides an opt-in top-bar control center where only enabled actions appear.
 
-## Features
+## Features (v15)
+- **Core Text Cleaning:** Toggle **Remove empty lines** and **Convert to continuous text** (with hyphenation joining) directly from the top-bar menu.
+- **Modular Opt-In UI:** Only configured features appear in the popup menu—unconfigured target documents, disabled utilities, and hidden web note services take zero menu space.
+- **Clipboard Utility Row:** Enable compact buttons for **Email** (`mailto:`), **URLs** (extract and open up to 5 links), **Print** (open a print-ready preview), and **Search** (DuckDuckGo, Startpage, Google, Brave, Wikipedia, or custom URL).
+- **Local Find & Replace:** Optional inline **Find** and **Replace** fields in the top-bar menu to modify clipboard contents in place.
+- **Multi-Script & App Launchers:** Configure up to 3 custom Bash/Python scripts (piping cleaned text to `stdin` with argument support), 3 local desktop applications, and 3 social media quick-launch presets with automatic label truncation.
+- **Auto-Save to `.txt` Documents:** Append or prepend cleaned clipboard entries to up to 3 `.txt` files with customizable separators or timestamps.
+- **Flexible Triggers & Silent Mode:** Choose between **Click** or **Hover open / Mouse-out close**, bind a global keyboard shortcut (default `Super+Alt+V`), and enable **Silent mode** to suppress routine notifications.
 
-- **Automatic & Manual Line Cleaning:**
-  - **Remove empty lines:** Strips blank lines and leading line indentation.
-  - **Convert to continuous text:** Joins wrapped lines into single paragraphs while repairing hyphenated line breaks (`-`).
-  - **1 MB Payload Safeguard:** Automatically skips oversized clipboard contents (> 1 MB) to keep GNOME Shell responsive.
-- **Auto-Save to `.txt` Documents (up to 3 slots):**
-  - Append or prepend cleaned clipboard text to up to three plain-text files with configurable separators (single newline, blank line, `[YYYY-MM-DD HH:MM:SS]` timestamp, or custom `\n`/`\t` string).
-- **Compact Quick-Launch Rows (v14):**
-  - **Social Media Presets (up to 3 buttons):** One-click buttons for **Mastodon** (configurable instance URL), **Bluesky**, **X**, **LinkedIn**, **Threads**, or a **Custom URL** template (`{text}`), with character-limit notices.
-  - **Local Applications (up to 3 buttons):** Launch favorite `.desktop` applications with cleaned clipboard text ready to paste (`Ctrl+V`) or passed via a private temporary `.txt` file.
-  - **Custom Bash Script (`stdin`):** Pipe cleaned clipboard text asynchronously over `stdin` to any executable script with optional arguments (e.g., `~/bin/ct-append-closed.py -n Notes`).
-- **Email Compose & Web Note:**
-  - Open your default mail client (`mailto:`) with cleaned clipboard text and automatic first-line subject fallback.
-  - Copy cleaned text and launch **Google Keep**, **Microsoft OneNote**, or a custom web note URL.
-
-## Configuration
-
-1. Click the **Clipboard Line Cleaner** icon in the GNOME top bar and select **Configure...** (or open settings via the **Extensions** app).
-2. **Target Documents:** Configure entry separators and up to three `.txt` document slots (**Append** or **Prepend**).
-3. **Integrations:** Configure up to three **Social Media** quick-launch buttons, up to three **Local Applications**, an optional **Custom Bash Script** (`stdin`), **Email Compose** defaults, and your preferred **Web Note** service.
-
-## License
-
-GPL-2.0-or-later. See [LICENSE](LICENSE) for details.
+## Installation
+Install from [extensions.gnome.org](https://extensions.gnome.org/) or clone into `~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io/`, compile `schemas/`, and re-enable the extension.

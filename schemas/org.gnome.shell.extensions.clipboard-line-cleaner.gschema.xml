@@ -3,6 +3,7 @@
   <schema id="org.gnome.shell.extensions.clipboard-line-cleaner" path="/org/gnome/shell/extensions/clipboard-line-cleaner/">
     <key name="remove-empty-lines" type="b"><default>false</default></key>
     <key name="remove-newlines" type="b"><default>false</default></key>
+    <key name="silent-mode" type="b"><default>false</default></key>
     <key name="separator-mode" type="s"><default>'newline'</default></key>
     <key name="custom-separator" type="s"><default>'\n---\n'</default></key>
     <key name="doc1-enabled" type="b"><default>false</default></key>
@@ -14,10 +15,16 @@
     <key name="doc3-enabled" type="b"><default>false</default></key>
     <key name="doc3-path" type="s"><default>''</default></key>
     <key name="doc3-prepend" type="b"><default>false</default></key>
+    <key name="mailto-enabled" type="b"><default>false</default></key>
     <key name="mailto-recipient" type="s"><default>''</default></key>
     <key name="mailto-subject" type="s"><default>''</default></key>
     <key name="mailto-clean-first" type="b"><default>true</default></key>
-    <key name="webnote-provider" type="s"><default>'keep'</default></key>
+    <key name="urls-enabled" type="b"><default>false</default></key>
+    <key name="print-enabled" type="b"><default>false</default></key>
+    <key name="search-enabled" type="b"><default>false</default></key>
+    <key name="search-engine" type="s"><default>'duckduckgo'</default></key>
+    <key name="search-custom-url" type="s"><default>''</default></key>
+    <key name="webnote-provider" type="s"><default>'none'</default></key>
     <key name="webnote-custom-url" type="s"><default>''</default></key>
     <key name="webnote-clean-first" type="b"><default>true</default></key>
     <key name="social-slot-1" type="s"><default>'mastodon'</default></key>
@@ -32,6 +39,13 @@
     <key name="app-pass-file" type="b"><default>false</default></key>
     <key name="app-clean-first" type="b"><default>true</default></key>
     <key name="custom-script-path" type="s"><default>''</default></key>
+    <key name="custom-script-2-path" type="s"><default>''</default></key>
+    <key name="custom-script-3-path" type="s"><default>''</default></key>
     <key name="custom-script-clean-first" type="b"><default>true</default></key>
+    <key name="search-replace-enabled" type="b"><default>false</default></key>
+    <key name="search-replace-find" type="s"><default>''</default></key>
+    <key name="search-replace-with" type="s"><default>''</default></key>
+    <key name="menu-trigger-mode" type="s"><default>'click'</default></key>
+    <key name="toggle-menu-shortcut" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;v']</default></key>
   </schema>
 </schemalist>
