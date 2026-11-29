@@ -214,93 +214,63 @@ class ClipboardLineCleaner extends PanelMenu.Button {
     }
 
     _setupMenuTriggerBehavior() {
-        this.connectObject(
-            'enter-event', () => {
-                if (this._settings.get_string('menu-trigger-mode') !== 'hover')
-                    return Clutter.EVENT_PROPAGATE;
-                this._cancelHoverCloseTimer();
-                if (!this.menu.isOpen && !this._hoverOpenTimeoutId) {
-                    this._hoverOpenTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => {
-                        this._hoverOpenTimeoutId = null;
-                        if (this._settings.get_string('menu-trigger-mode') === 'hover' && this.hover && !this.menu.isOpen) {
-                            this._openedByHover = true;
-                            this.menu.open(false);
-                        }
-                        return GLib.SOURCE_REMOVE;
-                    });
-                }
-                return Clutter.EVENT_PROPAGATE;
-            },
-            'leave-event', () => {
-                this._cancelHoverOpenTimer();
-                if (this._settings.get_string('menu-trigger-mode') === 'hover')
-                    this._scheduleHoverClose();
-                return Clutter.EVENT_PROPAGATE;
-            },
-            this
-        );
-
-        this.menu.box.connectObject(
-            'enter-event', () => {
-                this._cancelHoverCloseTimer();
-                return Clutter.EVENT_PROPAGATE;
-            },
-            'leave-event', () => {
-                if (this._settings.get_string('menu-trigger-mode') === 'hover')
-                    this._scheduleHoverClose();
-                return Clutter.EVENT_PROPAGATE;
-            },
-            this
-        );
-
-        this.menu.connectObject('open-state-changed', (_menu, isOpen) => {
-            if (!isOpen) {
-                this._openedByHover = false;
-                this._cancelHoverCloseTimer();
-            }
-        }, this);
-    }
-
-    vfunc_event(event) {
-        if (this._settings.get_string('menu-trigger-mode') === 'hover') {
-            const type = event.type();
-            if ((type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN) &&
-                this.menu.isOpen && this._openedByHover) {
-                this._openedByHover = false;
-                return Clutter.EVENT_STOP;
-            }
-        }
-        return super.vfunc_event(event);
-    }
-
-    _cancelHoverOpenTimer() {
-        if (this._hoverOpenTimeoutId) {
-            GLib.source_remove(this._hoverOpenTimeoutId);
-            this._hoverOpenTimeoutId = null;
-        }
-    }
-
-    _cancelHoverCloseTimer() {
-        if (this._hoverCloseTimeoutId) {
-            GLib.source_remove(this._hoverCloseTimeoutId);
-            this._hoverCloseTimeoutId = null;
-        }
-    }
-
-    _scheduleHoverClose() {
-        this._cancelHoverCloseTimer();
-        this._hoverCloseTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 350, () => {
-            this._hoverCloseTimeoutId = null;
-            if (this._settings.get_string('menu-trigger-mode') !== 'hover' || !this.menu.isOpen)
-                return GLib.SOURCE_REMOVE;
-            const focus = global.stage.get_key_focus();
-            const typingInEntry = focus === this._findEntry?.clutter_text || focus === this._replaceEntry?.clutter_text;
-            if (this.hover || this.menu.box.hover || typingInEntry)
-                return GLib.SOURCE_REMOVE;
-            this.menu.close(true);
-            return GLib.SOURCE_REMOVE;
-        });
-    }
+this._lastHoverCloseTime = 0;
+this.connectObject(
+'enter-event', () => {
+if (this._settings.get_string('menu-trigger-mode') !== 'hover')
+return Clutter.EVENT_PROPAGATE;
+if (GLib.get_monotonic_time() - this._lastHoverCloseTime < 400000)
+return Clutter.EVENT_PROPAGATE;
+if (!this.menu.isOpen && !this._hoverOpenTimeoutId) {
+this._hoverOpenTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+this._hoverOpenTimeoutId = null;
+if (this._settings.get_string('menu-trigger-mode') === 'hover' &&
+this.hover && !this.menu.isOpen) {
+this._openedByHover = true;
+this.menu.open(false);
+}
+return GLib.SOURCE_REMOVE;
+});
+}
+return Clutter.EVENT_PROPAGATE;
+},
+'leave-event', () => {
+this._cancelHoverOpenTimer();
+return Clutter.EVENT_PROPAGATE;
+},
+this
+);
+this.menu.connectObject('open-state-changed', (_menu, isOpen) => {
+if (!isOpen) {
+this._openedByHover = false;
+this._cancelHoverOpenTimer();
+this._lastHoverCloseTime = GLib.get_monotonic_time();
+}
+}, this);
+}
+vfunc_event(event) {
+if (this._settings.get_string('menu-trigger-mode') === 'hover') {
+const type = event.type();
+if ((type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN) &&
+this.menu.isOpen && this._openedByHover) {
+this._openedByHover = false;
+return Clutter.EVENT_STOP;
+}
+}
+return super.vfunc_event(event);
+}
+_cancelHoverOpenTimer() {
+if (this._hoverOpenTimeoutId) {
+GLib.source_remove(this._hoverOpenTimeoutId);
+this._hoverOpenTimeoutId = null;
+}
+}
+_cancelHoverCloseTimer() {
+if (this._hoverCloseTimeoutId) {
+GLib.source_remove(this._hoverCloseTimeoutId);
+this._hoverCloseTimeoutId = null;
+}
+}
 
     _createSearchReplaceRow() {
         const item = new PopupMenu.PopupBaseMenuItem({
