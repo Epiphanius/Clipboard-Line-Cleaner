@@ -4,7 +4,7 @@ import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-const SEPARATOR_MODES = ['newline', 'double-newline', 'timestamp', 'custom'];
+const SEPARATOR_MODES = ['newline', 'double-newline', 'timestamp', 'hash-chain', 'custom'];
 
 const SEARCH_ENGINES = [
     { id: 'duckduckgo', label: 'DuckDuckGo', template: 'https://duckduckgo.com/?q={query}' },
@@ -126,6 +126,7 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         modeLabels.append(_('Single newline'));
         modeLabels.append(_('Double newline (blank line)'));
         modeLabels.append(_('Timestamp ([YYYY-MM-DD HH:MM:SS])'));
+        modeLabels.append(_('Hash-chained log (SHA-256 blockchain style)'));
         modeLabels.append(_('Custom separator'));
 
         const modeRow = new Adw.ComboRow({
@@ -483,6 +484,33 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         });
         settings.bind('search-replace-enabled', srEnableRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         srGroup.add(srEnableRow);
+
+        const srRegexRow = new Adw.SwitchRow({
+            title: _('Show Regex (.*) toggle button'),
+            subtitle: _('Adds an inline .* button to interpret Find patterns as regular expressions'),
+        });
+        settings.bind('search-replace-regex-enabled', srRegexRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        srGroup.add(srRegexRow);
+
+        const srRedactRow = new Adw.SwitchRow({
+            title: _('Show Redact (██) button'),
+            subtitle: _('Adds an inline button to blacken matched text with █ block characters'),
+        });
+        settings.bind('search-replace-redact-enabled', srRedactRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        srGroup.add(srRedactRow);
+
+        const statsGroup = new Adw.PreferencesGroup({
+            title: _('Clipboard Status Line'),
+            description: _('Display live text statistics inside the top-bar popup menu.'),
+        });
+        page.add(statsGroup);
+
+        const wordCountRow = new Adw.SwitchRow({
+            title: _('Show word & character count'),
+            subtitle: _('Adds a dedicated status line with space reserved for future metrics'),
+        });
+        settings.bind('word-count-enabled', wordCountRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        statsGroup.add(wordCountRow);
     }
 
     _openShortcutDialog(parentWindow, settings, shortcutLabel) {
@@ -664,6 +692,15 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
             subtitle: _('Off: Append to end of file  |  On: Prepend to beginning of file'),
         });
         settings.bind(`${prefix}-prepend`, modeRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        const syncPrependSensitivity = () => {
+            const isHashChain = settings.get_string('separator-mode') === 'hash-chain';
+            modeRow.set_sensitive(!isHashChain);
+            modeRow.set_subtitle(isHashChain
+                ? _('Disabled in Hash-chained (Blockchain) mode — entries always append chronologically')
+                : _('Off: Append to end of file  |  On: Prepend to beginning of file'));
+        };
+        syncPrependSensitivity();
+        settings.connect('changed::separator-mode', syncPrependSensitivity);
         group.add(modeRow);
     }
 }

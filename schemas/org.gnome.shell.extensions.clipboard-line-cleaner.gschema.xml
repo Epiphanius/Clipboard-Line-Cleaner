@@ -45,7 +45,15 @@
     <key name="search-replace-enabled" type="b"><default>false</default></key>
     <key name="search-replace-find" type="s"><default>''</default></key>
     <key name="search-replace-with" type="s"><default>''</default></key>
+    <key name="search-replace-regex-enabled" type="b"><default>false</default></key>
+    <key name="search-replace-regex-active" type="b"><default>false</default></key>
+    <key name="search-replace-redact-enabled" type="b"><default>false</default></key>
     <key name="menu-trigger-mode" type="s"><default>'click'</default></key>
     <key name="toggle-menu-shortcut" type="as"><default>['&lt;Super&gt;&lt;Alt&gt;v']</default></key>
+    <key name="word-count-enabled" type="b">
+      <default>false</default>
+      <summary>Show word and character count in menu</summary>
+      <description>Display a compact status row showing word and character counts for the current clipboard text.</description>
+    </key>
   </schema>
 </schemalist>

@@ -198,6 +198,49 @@ class ClipboardLineCleaner extends PanelMenu.Button {
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
+        this._statsMenuItem = new PopupMenu.PopupBaseMenuItem({
+            reactive: false,
+            can_focus: false,
+            style_class: 'clc-stats-row',
+        });
+        const statsBox = new St.BoxLayout({
+            x_expand: true,
+            style_class: 'clc-stats-box',
+        });
+        this._wordCountLabel = new St.Label({
+            text: '',
+            x_expand: true,
+            x_align: Clutter.ActorAlign.START,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'clc-stats-label',
+        });
+        this._statsCompanionLabel = new St.Label({
+            text: '',
+            x_align: Clutter.ActorAlign.END,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'clc-stats-label',
+        });
+        statsBox.add_child(this._wordCountLabel);
+        statsBox.add_child(this._statsCompanionLabel);
+        this._statsMenuItem.add_child(statsBox);
+        this.menu.addMenuItem(this._statsMenuItem);
+        this._updateStatsVisibility();
+
+        this._settings.connectObject(
+            'changed::separator-mode', () => {
+                if (this._docItems) {
+                    for (let i = 0; i < this._docItems.length; i++)
+                        this._docItems[i].label.set_text(this._getDocMenuLabel(i + 1));
+                }
+            },
+            'changed::word-count-enabled', () => {
+                this._updateStatsVisibility();
+                if (this.menu.isOpen)
+                    this._refreshWordCount();
+            },
+            this
+        );
+
         this._prefsItem = new PopupMenu.PopupMenuItem(_('Configure...'));
         this._prefsItem.connectObject('activate', () => { this._extension.openPreferences(); }, this);
         this.menu.addMenuItem(this._prefsItem);
@@ -214,63 +257,69 @@ class ClipboardLineCleaner extends PanelMenu.Button {
     }
 
     _setupMenuTriggerBehavior() {
-this._lastHoverCloseTime = 0;
-this.connectObject(
-'enter-event', () => {
-if (this._settings.get_string('menu-trigger-mode') !== 'hover')
-return Clutter.EVENT_PROPAGATE;
-if (GLib.get_monotonic_time() - this._lastHoverCloseTime < 400000)
-return Clutter.EVENT_PROPAGATE;
-if (!this.menu.isOpen && !this._hoverOpenTimeoutId) {
-this._hoverOpenTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
-this._hoverOpenTimeoutId = null;
-if (this._settings.get_string('menu-trigger-mode') === 'hover' &&
-this.hover && !this.menu.isOpen) {
-this._openedByHover = true;
-this.menu.open(false);
-}
-return GLib.SOURCE_REMOVE;
-});
-}
-return Clutter.EVENT_PROPAGATE;
-},
-'leave-event', () => {
-this._cancelHoverOpenTimer();
-return Clutter.EVENT_PROPAGATE;
-},
-this
-);
-this.menu.connectObject('open-state-changed', (_menu, isOpen) => {
-if (!isOpen) {
-this._openedByHover = false;
-this._cancelHoverOpenTimer();
-this._lastHoverCloseTime = GLib.get_monotonic_time();
-}
-}, this);
-}
-vfunc_event(event) {
-if (this._settings.get_string('menu-trigger-mode') === 'hover') {
-const type = event.type();
-if ((type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN) &&
-this.menu.isOpen && this._openedByHover) {
-this._openedByHover = false;
-return Clutter.EVENT_STOP;
-}
-}
-return super.vfunc_event(event);
-}
-_cancelHoverOpenTimer() {
-if (this._hoverOpenTimeoutId) {
-GLib.source_remove(this._hoverOpenTimeoutId);
-this._hoverOpenTimeoutId = null;
-}
-}
-_cancelHoverCloseTimer() {
-if (this._hoverCloseTimeoutId) {
-GLib.source_remove(this._hoverCloseTimeoutId);
-this._hoverCloseTimeoutId = null;
-}
-}
+        this._lastHoverCloseTime = 0;
+        this.connectObject(
+            'enter-event', () => {
+                if (this._settings.get_string('menu-trigger-mode') !== 'hover')
+                    return Clutter.EVENT_PROPAGATE;
+                if (GLib.get_monotonic_time() - this._lastHoverCloseTime < 400000)
+                    return Clutter.EVENT_PROPAGATE;
+                if (!this.menu.isOpen && !this._hoverOpenTimeoutId) {
+                    this._hoverOpenTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
+                        this._hoverOpenTimeoutId = null;
+                        if (this._settings.get_string('menu-trigger-mode') === 'hover' &&
+                            this.hover && !this.menu.isOpen) {
+                            this._openedByHover = true;
+                            this.menu.open(false);
+                        }
+                        return GLib.SOURCE_REMOVE;
+                    });
+                }
+                return Clutter.EVENT_PROPAGATE;
+            },
+            'leave-event', () => {
+                this._cancelHoverOpenTimer();
+                return Clutter.EVENT_PROPAGATE;
+            },
+            this
+        );
+
+        this.menu.connectObject('open-state-changed', (_menu, isOpen) => {
+            if (isOpen) {
+                this._refreshWordCount();
+            } else {
+                this._openedByHover = false;
+                this._cancelHoverOpenTimer();
+                this._lastHoverCloseTime = GLib.get_monotonic_time();
+            }
+        }, this);
+    }
+
+    vfunc_event(event) {
+        if (this._settings.get_string('menu-trigger-mode') === 'hover') {
+            const type = event.type();
+            if ((type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN) &&
+                this.menu.isOpen && this._openedByHover) {
+                this._openedByHover = false;
+                return Clutter.EVENT_STOP;
+            }
+        }
+        return super.vfunc_event(event);
+    }
+
+    _cancelHoverOpenTimer() {
+        if (this._hoverOpenTimeoutId) {
+            GLib.source_remove(this._hoverOpenTimeoutId);
+            this._hoverOpenTimeoutId = null;
+        }
+    }
+
+    _cancelHoverCloseTimer() {
+        if (this._hoverCloseTimeoutId) {
+            GLib.source_remove(this._hoverCloseTimeoutId);
+            this._hoverCloseTimeoutId = null;
+        }
+    }
 
     _createSearchReplaceRow() {
         const item = new PopupMenu.PopupBaseMenuItem({
@@ -325,40 +374,125 @@ this._hoverCloseTimeoutId = null;
         applyBtn.set_child(inner);
         applyBtn.connect('clicked', () => this._applySearchReplace());
 
+        this._regexToggleBtn = new St.Button({
+            style_class: 'button clc-mini-btn clc-toggle-btn',
+            can_focus: true,
+            label: '.*',
+        });
+        this._regexToggleBtn.connect('clicked', () => {
+            const next = !this._settings.get_boolean('search-replace-regex-active');
+            this._settings.set_boolean('search-replace-regex-active', next);
+            this._syncRegexButtonStyle();
+        });
+
+        this._redactBtn = new St.Button({
+            style_class: 'button clc-mini-btn',
+            can_focus: true,
+            label: '██',
+        });
+        this._redactBtn.connect('clicked', () => this._applySearchReplace(true));
+
         box.add_child(this._findEntry);
+        box.add_child(this._regexToggleBtn);
         box.add_child(this._replaceEntry);
         box.add_child(applyBtn);
+        box.add_child(this._redactBtn);
         item.add_child(box);
+
+        this._syncRegexButtonStyle();
+        this._settings.connectObject(
+            'changed::search-replace-regex-enabled', () => this._updateSearchReplaceVisibility(),
+            'changed::search-replace-regex-active', () => this._syncRegexButtonStyle(),
+            'changed::search-replace-redact-enabled', () => this._updateSearchReplaceVisibility(),
+            this
+        );
         return item;
+    }
+
+    _syncRegexButtonStyle() {
+        if (!this._regexToggleBtn)
+            return;
+        const active = this._settings.get_boolean('search-replace-regex-active');
+        if (active)
+            this._regexToggleBtn.add_style_class_name('clc-toggle-active');
+        else
+            this._regexToggleBtn.remove_style_class_name('clc-toggle-active');
+        this._findEntry.set_hint_text(active ? _('Regex...') : _('Find...'));
     }
 
     _updateSearchReplaceVisibility() {
         this._srRowItem.visible = this._settings.get_boolean('search-replace-enabled');
+        if (this._regexToggleBtn)
+            this._regexToggleBtn.visible = this._settings.get_boolean('search-replace-regex-enabled');
+        if (this._redactBtn)
+            this._redactBtn.visible = this._settings.get_boolean('search-replace-redact-enabled');
     }
 
-    _applySearchReplace() {
+    _unescapeReplacement(str) {
+        return str
+            .replace(/\\n/g, '\n')
+            .replace(/\\t/g, '\t')
+            .replace(/\\r/g, '\r');
+    }
+
+    _applySearchReplace(redactMode = false) {
         const findStr = this._findEntry.get_text();
         if (!findStr) {
             Main.notify(_('Clipboard Line Cleaner'), _('Enter text to find first'));
             return;
         }
-        const replaceStr = this._replaceEntry.get_text();
+        const useRegex = this._settings.get_boolean('search-replace-regex-enabled') &&
+            this._settings.get_boolean('search-replace-regex-active');
+
+        let regex = null;
+        if (useRegex) {
+            try {
+                regex = new RegExp(findStr, 'g');
+            } catch (e) {
+                Main.notify(_('Clipboard Line Cleaner'), _(`Invalid regex: ${e.message}`));
+                return;
+            }
+        }
+
+        const replaceStr = useRegex
+            ? this._unescapeReplacement(this._replaceEntry.get_text())
+            : this._replaceEntry.get_text();
+
         this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
             if (!text) {
                 Main.notify(_('Clipboard Line Cleaner'), _('Clipboard is empty'));
                 return;
             }
-            const parts = text.split(findStr);
-            const count = parts.length - 1;
+
+            let count = 0;
+            let updated = text;
+
+            if (useRegex) {
+                updated = text.replace(regex, (...args) => {
+                    count++;
+                    const match = args[0];
+                    if (redactMode)
+                        return '█'.repeat(match.length);
+                    return match.replace(new RegExp(findStr), replaceStr);
+                });
+            } else {
+                const parts = text.split(findStr);
+                count = parts.length - 1;
+                if (count > 0) {
+                    const replacement = redactMode ? '█'.repeat(findStr.length) : replaceStr;
+                    updated = parts.join(replacement);
+                }
+            }
+
             if (count === 0) {
                 this._notifyInfo(_(`No occurrences of "${findStr}" found`));
                 return;
             }
-            const updated = parts.join(replaceStr);
             this._clipboard.set_text(St.ClipboardType.CLIPBOARD, updated);
             this._lastClipboardText = updated;
             this.menu.close();
-            this._notifyInfo(_(`Replaced ${count} occurrence(s)`));
+            const verb = redactMode ? 'Redacted' : 'Replaced';
+            this._notifyInfo(_(`${verb} ${count} occurrence(s)`));
         });
     }
 
@@ -647,7 +781,10 @@ this._hoverCloseTimeoutId = null;
     _getDocMenuLabel(index) {
         const prefix = `doc${index}`;
         const path = this._settings.get_string(`${prefix}-path`).trim();
-        const modeTag = this._settings.get_boolean(`${prefix}-prepend`) ? _('Prepend') : _('Append');
+        const isHashChain = this._settings.get_string('separator-mode') === 'hash-chain';
+        const modeTag = isHashChain
+            ? _('Blockchain')
+            : (this._settings.get_boolean(`${prefix}-prepend`) ? _('Prepend') : _('Append'));
         if (!path)
             return _(`Doc ${index}: (Not set)`);
         return _(`Doc ${index}: ${GLib.path_get_basename(path)} [${modeTag}]`);
@@ -878,8 +1015,40 @@ this._hoverCloseTimeoutId = null;
         return cleaned;
     }
 
+    _computeSha256(payload) {
+        const checksum = new GLib.Checksum(GLib.ChecksumType.SHA256);
+        checksum.update(new TextEncoder().encode(payload));
+        return checksum.get_string();
+    }
+
+    _formatHashChainEntry(text, existingContent) {
+        const genesisHash = '0'.repeat(64);
+        let prevHash = genesisHash;
+        let nextIndex = 1;
+
+        if (existingContent) {
+            const headerMatches = [...existingContent.matchAll(/^=== BLOCK #(\d+) \| [^|]+ \| PREV: [0-9a-f]{64} \| HASH: ([0-9a-f]{64}) ===$/gm)];
+            if (headerMatches.length > 0) {
+                const last = headerMatches[headerMatches.length - 1];
+                nextIndex = parseInt(last[1], 10) + 1;
+                prevHash = last[2];
+            }
+        }
+
+        const isoStamp = GLib.DateTime.new_now_local().format_iso8601();
+        const blockHash = this._computeSha256(`${nextIndex}|${isoStamp}|${prevHash}|${text}`);
+        const block = `=== BLOCK #${nextIndex} | ${isoStamp} | PREV: ${prevHash} | HASH: ${blockHash} ===\n${text}`;
+
+        if (!existingContent)
+            return `${block}\n`;
+        const trimmedExisting = existingContent.replace(/\n+$/, '');
+        return `${trimmedExisting}\n\n${block}\n`;
+    }
+
     _formatEntryWithSeparator(text, existingContent, isPrepend) {
         const mode = this._settings.get_string('separator-mode');
+        if (mode === 'hash-chain')
+            return this._formatHashChainEntry(text, existingContent);
         if (mode === 'timestamp') {
             const stamp = GLib.DateTime.new_now_local().format('[%Y-%m-%d %H:%M:%S]');
             const stampedEntry = `${stamp}\n${text}`;
@@ -968,6 +1137,25 @@ this._hoverCloseTimeoutId = null;
         }
         if (savedFiles.length > 0)
             this._notifyInfo(_(`Added text to ${savedFiles.join(', ')}`));
+    }
+
+    _updateStatsVisibility() {
+        if (this._statsMenuItem)
+            this._statsMenuItem.visible = this._settings.get_boolean('word-count-enabled');
+    }
+
+    _refreshWordCount() {
+        if (!this._settings.get_boolean('word-count-enabled') || !this._wordCountLabel)
+            return;
+        this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
+            if (!this._wordCountLabel)
+                return;
+            const content = text || '';
+            const trimmed = content.trim();
+            const words = trimmed ? trimmed.split(/\s+/).length : 0;
+            const chars = content.length;
+            this._wordCountLabel.set_text(_('Words: %d  ·  Chars: %d').format(words, chars));
+        });
     }
 
     destroy() {
