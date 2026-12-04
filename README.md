@@ -14,3 +14,26 @@ A modular GNOME Shell extension (GNOME 49–51) that automatically cleans copied
 
 ## Installation
 Install from [extensions.gnome.org](https://extensions.gnome.org/) or clone into `~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io/`, compile `schemas/`, and re-enable the extension.
+
+## Companion Script Example: CherryTree Note Clipper (`examples/clip-to-cherrytree.py`)
+
+This repository includes an example script (`examples/clip-to-cherrytree.py`) that appends clipboard text directly into a closed [CherryTree](https://www.giuspen.net/cherrytree/) SQLite (`.ctb`) notebook via Clipboard Line Cleaner's **Custom Script Runner**.
+
+### 1. Setup
+1. Place the script in `~/bin/` and make it executable:
+
+    mkdir -p ~/bin
+    cp examples/clip-to-cherrytree.py ~/bin/
+    chmod +x ~/bin/clip-to-cherrytree.py
+
+2. Open `~/bin/clip-to-cherrytree.py` and **enter the path to your CherryTree `.ctb` file** in `DEFAULT_DB` before first use (or pass `-f /path/to/your/file.ctb` as an argument).
+
+### 2. Integration in Clipboard Line Cleaner
+1. Open **Clipboard Line Cleaner → Configure... → Integrations → Custom Script Runners**.
+2. Select `~/bin/clip-to-cherrytree.py` in one of the 3 script slots.
+3. Configure optional arguments:
+   - **No parameter:** Appends the clipboard clip to the **top-level node** of your CherryTree document.
+   - **Node parameter** (e.g., `-n Notes` or `"Research Notes"`): Appends the clipboard clip directly into the **stated node**.
+
+### 3. Usage
+Ensure CherryTree is closed (the script checks for a running `cherrytree` process to prevent SQLite database locks), copy text, open the top-bar menu, and click your CherryTree script button.
