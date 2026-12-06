@@ -4,6 +4,16 @@ A modular GNOME Shell extension (GNOME 49–51) that automatically cleans copied
 
 > **Note on Distribution:** Versions up to v15 were published on `extensions.gnome.org`. Starting with **v16**, further development is hosted **exclusively on GitHub** (developed with AI assistance for personal workflow automation and shared here for anyone who finds it useful). See the manual installation instructions below.
 
+### Symmetric GPG Encryption (v17)
+
+Encrypt and decrypt clipboard contents directly from the top-bar menu using symmetric **AES256** (`gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --armor` / `--decrypt`), delivering the passphrase over an unlinked kernel file descriptor (`FD 3`) without touching disk:
+
+- **Auto-detecting action button:** Switches automatically between **Encrypt** and **Decrypt** when the clipboard holds an armored `-----BEGIN PGP MESSAGE-----` block.
+- **Three passphrase handling modes** (configured under **Configure... -> Symmetric GPG Encryption**):
+  - **Ask every time (inline entry):** Prompts for a passphrase in the menu and clears the field immediately after use.
+  - **Cache in memory for GNOME session:** Keeps the passphrase in memory for the current GNOME session (`x` button clears it immediately; locking the screen clears it automatically).
+  - **Store in GNOME Keyring:** Saves the passphrase securely via `libsecret` (`GNOME Keyring`) for one-click encryption and decryption.
+
 ## Features (v16)
 - **Core Text Cleaning:** Toggle **Remove empty lines** and **Convert to continuous text** (with hyphenation joining) directly from the top-bar menu.
 - **Modular Opt-In UI:** Only configured features appear in the popup menu—unconfigured target documents, disabled utilities, and hidden web note services take zero menu space.

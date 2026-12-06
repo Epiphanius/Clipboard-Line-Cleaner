@@ -20,6 +20,7 @@ import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
+import Secret from 'gi://Secret';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
@@ -44,6 +45,12 @@ const SOCIAL_CONFIGS = {
     threads: { label: 'Threads', iconName: 'mail-send-symbolic', maxChars: 500 },
     custom: { label: 'Social', iconName: 'web-browser-symbolic', maxChars: 2000 },
 };
+
+const CLC_SECRET_SCHEMA = new Secret.Schema(
+    'org.gnome.shell.extensions.clipboard-line-cleaner.passphrase',
+    Secret.SchemaFlags.NONE,
+    { slot: Secret.SchemaAttributeType.STRING }
+);
 
 const ClipboardLineCleaner = GObject.registerClass(
 class ClipboardLineCleaner extends PanelMenu.Button {
@@ -82,7 +89,22 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             this._settings.set_boolean('remove-newlines', this._removeNewlines);
         }, this);
 
+        this._encRowItem = this._createEncryptionRow();
+        this.menu.addMenuItem(this._encRowItem);
+        this._updateEncryptionRowState();
+        if (Main.screenShield)
+            Main.screenShield.connectObject('locked-changed', (_shield, locked) => {
+                if (locked && this._sessionPassphrase) {
+                    this._sessionPassphrase = null;
+                    this._updateEncryptionRowState();
+                }
+            }, this);
         this._settings.connectObject(
+            'changed::encryption-enabled', () => this._updateEncryptionRowState(),
+            'changed::encryption-passphrase-mode', () => {
+                this._sessionPassphrase = null;
+                this._updateEncryptionRowState();
+            },
             'changed::remove-empty-lines', () => {
                 this._removeEmptyLines = this._settings.get_boolean('remove-empty-lines');
                 this._removeEmptyLinesItem.setToggleState(this._removeEmptyLines);
@@ -250,6 +272,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._openedByHover = false;
         this._setupMenuTriggerBehavior();
 
+        this._sessionPassphrase = null;
         this._clipboard = St.Clipboard.get_default();
         this._clipboardTimeoutId = null;
         this._lastClipboardText = '';
@@ -286,7 +309,13 @@ class ClipboardLineCleaner extends PanelMenu.Button {
 
         this.menu.connectObject('open-state-changed', (_menu, isOpen) => {
             if (isOpen) {
+                this._updateEncryptionRowState();
                 this._refreshWordCount();
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+                    if (this.menu && this.menu.isOpen)
+                        this._updateEncryptionRowState();
+                    return GLib.SOURCE_REMOVE;
+                });
             } else {
                 this._openedByHover = false;
                 this._cancelHoverOpenTimer();
@@ -814,6 +843,10 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                     Main.notify(_('Clipboard Line Cleaner'), _('Skipped clipboard text larger than 1 MB'));
                     return;
                 }
+                if (text.trim().startsWith('-----BEGIN PGP MESSAGE-----')) {
+                    this._updateEncryptionRowState(text);
+                    return;
+                }
                 const cleanedText = this._cleanText(text);
                 if (cleanedText !== text) {
                     this._clipboard.set_text(St.ClipboardType.CLIPBOARD, cleanedText);
@@ -1158,6 +1191,197 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         });
     }
 
+    _createEncryptionRow() {
+        const item = new PopupMenu.PopupBaseMenuItem({
+            reactive: false,
+            can_focus: false,
+            style_class: 'clc-compact-row',
+        });
+        const box = new St.BoxLayout({ x_expand: true, style_class: 'clc-button-row' });
+
+        this._passEntry = new St.Entry({
+            hint_text: _('Passphrase...'),
+            can_focus: true,
+            x_expand: true,
+            style_class: 'clc-pass-entry',
+        });
+        this._passEntry.clutter_text.set_password_char('\u25cf');
+        this._passEntry.clutter_text.connect('activate', () => {
+            this._runClipboardCrypto();
+        });
+
+        this._encActionBtn = new St.Button({
+            style_class: 'button clc-mini-btn',
+            can_focus: true,
+            label: _('Encrypt'),
+        });
+        this._encActionBtn.connect('clicked', () => {
+            this._runClipboardCrypto();
+        });
+
+        this._encClearBtn = new St.Button({
+            style_class: 'button clc-mini-btn',
+            can_focus: true,
+            label: 'x',
+        });
+        this._encClearBtn.connect('clicked', () => {
+            this._sessionPassphrase = null;
+            this._passEntry.set_text('');
+            this._updateEncryptionRowState();
+            this._notifyInfo(_('Cleared cached session passphrase'));
+        });
+
+        box.add_child(this._passEntry);
+        box.add_child(this._encActionBtn);
+        box.add_child(this._encClearBtn);
+        item.add_child(box);
+        return item;
+    }
+
+    _updateEncryptionRowState(knownText = null) {
+        if (!this._encRowItem)
+            return;
+        const enabled = this._settings.get_boolean('encryption-enabled');
+        this._encRowItem.visible = enabled;
+        if (!enabled)
+            return;
+
+        const mode = this._settings.get_string('encryption-passphrase-mode');
+        const hasSession = mode === 'session' && Boolean(this._sessionPassphrase);
+        this._passEntry.visible = mode === 'prompt' || (mode === 'session' && !hasSession);
+        this._encClearBtn.visible = hasSession;
+
+        const applyLabel = (text) => {
+            if (!this._encActionBtn)
+                return;
+            const trimmed = (text || '').trim();
+            const isEncrypted = trimmed.startsWith('-----BEGIN PGP MESSAGE-----');
+            this._encActionBtn.set_label(isEncrypted ? _('Decrypt') : _('Encrypt'));
+        };
+
+        if (typeof knownText === 'string') {
+            applyLabel(knownText);
+            return;
+        }
+        if (!this._clipboard)
+            return;
+        this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => applyLabel(text));
+    }
+
+    _resolvePassphrase() {
+        const mode = this._settings.get_string('encryption-passphrase-mode');
+        if (mode === 'keyring') {
+            try {
+                const stored = Secret.password_lookup_sync(CLC_SECRET_SCHEMA, { slot: 'default' }, null);
+                if (!stored) {
+                    Main.notify(_('Clipboard Line Cleaner'), _('No passphrase stored in GNOME Keyring — set one in Preferences'));
+                    return null;
+                }
+                return stored;
+            } catch (e) {
+                Main.notify(_('Clipboard Line Cleaner'), _('Keyring lookup failed: %s').format(e.message));
+                return null;
+            }
+        }
+        if (mode === 'session' && this._sessionPassphrase)
+            return this._sessionPassphrase;
+
+        const entered = this._passEntry ? this._passEntry.get_text() : '';
+        if (!entered) {
+            if (this._passEntry && this._passEntry.visible)
+                this._passEntry.grab_key_focus();
+            Main.notify(_('Clipboard Line Cleaner'), _('Enter a passphrase first'));
+            return null;
+        }
+        if (mode === 'session')
+            this._sessionPassphrase = entered;
+        if (this._passEntry)
+            this._passEntry.set_text('');
+        return entered;
+    }
+
+    _executeGpgSymmetricAsync(inputText, passphrase, decrypt) {
+        return new Promise((resolve, reject) => {
+            try {
+                const argv = [
+                    'gpg', '--batch', '--yes',
+                    '--pinentry-mode', 'loopback',
+                    '--passphrase-fd', '3',
+                    ...(decrypt ? ['--decrypt'] : ['--symmetric', '--cipher-algo', 'AES256', '--armor']),
+                ];
+                const launcher = new Gio.SubprocessLauncher({
+                    flags: Gio.SubprocessFlags.STDIN_PIPE |
+                           Gio.SubprocessFlags.STDOUT_PIPE |
+                           Gio.SubprocessFlags.STDERR_PIPE,
+                });
+                const [tmpFd, tmpPath] = GLib.file_open_tmp('clc-gpg-XXXXXX');
+                GLib.close(tmpFd);
+                const tmpFile = Gio.File.new_for_path(tmpPath);
+                const ioStream = tmpFile.open_readwrite(null);
+                GLib.unlink(tmpPath);
+                const passOut = ioStream.get_output_stream();
+                passOut.write_all(new TextEncoder().encode(`${passphrase}\n`), null);
+                passOut.flush(null);
+                ioStream.seek(0, GLib.SeekType.SET, null);
+                const readFd = ioStream.get_input_stream().get_fd();
+                launcher.take_fd(readFd, 3);
+
+                const proc = launcher.spawnv(argv);
+                proc.communicate_utf8_async(inputText, null, (_p, res) => {
+                    try {
+                        const [, stdout, stderr] = proc.communicate_utf8_finish(res);
+                        ioStream.close(null);
+                        if (!proc.get_successful()) {
+                            reject(new Error((stderr || '').trim() || _('GPG operation failed')));
+                            return;
+                        }
+                        resolve(stdout);
+                    } catch (err) {
+                        try { ioStream.close(null); } catch (_e) {}
+                        reject(err);
+                    }
+                });
+            } catch (err) {
+                reject(err);
+            }
+        });
+    }
+
+    _runClipboardCrypto() {
+        this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
+            if (!text || !text.trim()) {
+                Main.notify(_('Clipboard Line Cleaner'), _('Clipboard is empty'));
+                return;
+            }
+            const passphrase = this._resolvePassphrase();
+            if (!passphrase)
+                return;
+
+            const trimmed = text.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').trim();
+            const decrypt = trimmed.startsWith('-----BEGIN PGP MESSAGE-----');
+            if (this.menu && this.menu.isOpen)
+                this.menu.close();
+
+            GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
+                this._executeGpgSymmetricAsync(decrypt ? trimmed : text, passphrase, decrypt)
+                    .then((output) => {
+                        const result = decrypt ? output : output.trim();
+                        this._lastClipboardText = result;
+                        this._clipboard.set_text(St.ClipboardType.CLIPBOARD, result);
+                        this._updateEncryptionRowState(result);
+                        this._notifyInfo(decrypt ? _('Decrypted clipboard text') : _('Encrypted clipboard text (AES256)'));
+                    })
+                    .catch((e) => {
+                        if (this._settings.get_string('encryption-passphrase-mode') === 'session')
+                            this._sessionPassphrase = null;
+                        this._updateEncryptionRowState();
+                        Main.notify(_('Clipboard Line Cleaner'), _('GPG error: %s').format(e.message));
+                    });
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+    }
+
     destroy() {
         if (this._clipboardTimeoutId) {
             GLib.source_remove(this._clipboardTimeoutId);
@@ -1176,6 +1400,9 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this.menu.box.disconnectObject(this);
         this.menu.disconnectObject(this);
         this._settings.disconnectObject(this);
+        this._sessionPassphrase = null;
+        if (Main.screenShield)
+            Main.screenShield.disconnectObject(this);
         super.destroy();
     }
 });

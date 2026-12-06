@@ -2,6 +2,13 @@ import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
+import Secret from 'gi://Secret';
+
+const CLC_SECRET_SCHEMA = new Secret.Schema(
+    'org.gnome.shell.extensions.clipboard-line-cleaner.passphrase',
+    Secret.SchemaFlags.NONE,
+    { slot: Secret.SchemaAttributeType.STRING }
+);
 import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 const SEPARATOR_MODES = ['newline', 'double-newline', 'timestamp', 'hash-chain', 'custom'];
@@ -173,6 +180,7 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         this._buildUtilitiesGroup(integrationsPage, settings);
         this._buildEmailGroup(integrationsPage, settings);
         this._buildWebNoteGroup(integrationsPage, settings);
+        this._buildEncryptionGroup(integrationsPage, settings);
     }
 
     _buildSocialGroup(page, settings) {
@@ -702,5 +710,78 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         syncPrependSensitivity();
         settings.connect('changed::separator-mode', syncPrependSensitivity);
         group.add(modeRow);
+    }
+
+    _buildEncryptionGroup(page, settings) {
+        const group = new Adw.PreferencesGroup({
+            title: _('Symmetric GPG Encryption'),
+            description: _('Adds an Encrypt / Decrypt control to the top-bar menu using AES256 over GPG --passphrase-fd.'),
+        });
+        page.add(group);
+
+        const enableRow = new Adw.SwitchRow({
+            title: _('Enable symmetric GPG encryption'),
+            subtitle: _('Hidden from the menu when disabled'),
+        });
+        settings.bind('encryption-enabled', enableRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        group.add(enableRow);
+
+        const modes = ['prompt', 'session', 'keyring'];
+        const modeList = new Gtk.StringList();
+        modeList.append(_('Ask every time (inline entry)'));
+        modeList.append(_('Cache in memory for GNOME session'));
+        modeList.append(_('Store in GNOME Keyring'));
+
+        const modeRow = new Adw.ComboRow({
+            title: _('Passphrase handling'),
+            model: modeList,
+        });
+        modeRow.set_selected(Math.max(0, modes.indexOf(settings.get_string('encryption-passphrase-mode'))));
+        group.add(modeRow);
+
+        const keyringRow = new Adw.PasswordEntryRow({
+            title: _('Keyring passphrase'),
+        });
+        try {
+            const existing = Secret.password_lookup_sync(CLC_SECRET_SCHEMA, { slot: 'default' }, null);
+            if (existing)
+                keyringRow.set_text(existing);
+        } catch (e) {}
+
+        keyringRow.connect('changed', () => {
+            const val = keyringRow.get_text();
+            try {
+                if (val) {
+                    Secret.password_store_sync(
+                        CLC_SECRET_SCHEMA,
+                        { slot: 'default' },
+                        Secret.COLLECTION_DEFAULT,
+                        'Clipboard Line Cleaner GPG Passphrase',
+                        val,
+                        null
+                    );
+                } else {
+                    Secret.password_clear_sync(CLC_SECRET_SCHEMA, { slot: 'default' }, null);
+                }
+            } catch (e) {
+                console.error('Failed to update GNOME Keyring:', e);
+            }
+        });
+        group.add(keyringRow);
+
+        const syncVisibility = () => {
+            const enabled = settings.get_boolean('encryption-enabled');
+            const mode = modes[modeRow.get_selected()] || 'prompt';
+            modeRow.set_sensitive(enabled);
+            keyringRow.set_visible(enabled && mode === 'keyring');
+        };
+
+        modeRow.connect('notify::selected', () => {
+            const mode = modes[modeRow.get_selected()] || 'prompt';
+            settings.set_string('encryption-passphrase-mode', mode);
+            syncVisibility();
+        });
+        settings.connect('changed::encryption-enabled', syncVisibility);
+        syncVisibility();
     }
 }

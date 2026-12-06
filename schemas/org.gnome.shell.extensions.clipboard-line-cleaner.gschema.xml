@@ -55,5 +55,7 @@
       <summary>Show word and character count in menu</summary>
       <description>Display a compact status row showing word and character counts for the current clipboard text.</description>
     </key>
+    <key name="encryption-enabled" type="b"><default>false</default></key>
+    <key name="encryption-passphrase-mode" type="s"><default>'prompt'</default></key>
   </schema>
 </schemalist>
