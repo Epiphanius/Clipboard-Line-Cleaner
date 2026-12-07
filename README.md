@@ -1,3 +1,5 @@
+> **Release Channel Note:** Latest releases (starting with v17) are published directly on [GitHub Releases](https://github.com/Epiphanius/Clipboard-Line-Cleaner/releases) ahead of the `extensions.gnome.org` review queue.
+
 # Clipboard Line Cleaner
 
 A modular GNOME Shell extension (GNOME 49–51) that automatically cleans copied text and provides an opt-in top-bar control center where only enabled actions appear.
