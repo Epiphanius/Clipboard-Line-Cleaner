@@ -1,4 +1,4 @@
-> **Release Channel Note:** Latest releases (starting with v17) are published directly on [GitHub Releases](https://github.com/Epiphanius/Clipboard-Line-Cleaner/releases) ahead of the `extensions.gnome.org` review queue.
+> **Release Channel Note:** Latest releases (starting with v17) are published directly on [GitHub Releases](https://github.com/Epiphanius/Clipboard-Line-Cleaner/releases).
 
 # Clipboard Line Cleaner
 
