@@ -1,3 +1,5 @@
 schemas/gschemas.compiled
 *.shell-extension.zip
 *.sh
+__pycache__/
+*.py[cod]
