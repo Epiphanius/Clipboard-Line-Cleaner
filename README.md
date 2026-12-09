@@ -67,3 +67,11 @@ This repository includes an example Python script (`examples/clip-to-cherrytree.
 
 ### 3. Usage
 Ensure CherryTree is closed (the script checks for a running `cherrytree` process to prevent SQLIte database locks), copy text, open the top-bar menu, and click your CherryTre script button.
+
+### Hash-Chain Log Verification
+
+Verify the integrity of SHA-256 hash-chained log files (`separator-mode: hash-chain`) using the standalone script in `examples/verify-hash-chain.py`:
+
+```bash
+python3 examples/verify-hash-chain.py /path/to/log.txt
+```
