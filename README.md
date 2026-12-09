@@ -75,3 +75,9 @@ Verify the integrity of SHA-256 hash-chained log files (`separator-mode: hash-ch
 ```bash
 python3 examples/verify-hash-chain.py /path/to/log.txt
 ```
+
+## Cryptographic Notice & Dependencies
+
+- **Scope:** Optional cryptographic features include symmetric AES256 clipboard encryption/decryption (for confidentiality) and SHA-256 hash-chaining (for tamper-evident log integrity).
+- **System Dependencies:** Symmetric encryption relies on your system's local `gpg` binary (and optional `libsecret` / GNOME Keyring integration) rather than bundling proprietary cryptographic libraries.
+- **Export & Local Compliance:** This project is publicly available open-source software. However, because it interfaces with symmetric encryption tools (`gpg`), users are solely responsible for ensuring that the download, import, and use of cryptographic software comply with the local laws and regulations of their jurisdiction.
