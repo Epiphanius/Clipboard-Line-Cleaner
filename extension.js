@@ -73,11 +73,16 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._removeNewlinesItem = new PopupMenu.PopupSwitchMenuItem(_('Convert to continuous text'), false);
         this.menu.addMenuItem(this._removeNewlinesItem);
 
+        this._extractLinksItem = new PopupMenu.PopupSwitchMenuItem(_('Extract links on copy'), false);
+        this.menu.addMenuItem(this._extractLinksItem);
+
         this._removeEmptyLines = this._settings.get_boolean('remove-empty-lines');
         this._removeNewlines = this._settings.get_boolean('remove-newlines');
+        this._extractLinks = this._settings.get_boolean('extract-links-on-copy');
 
         this._removeEmptyLinesItem.setToggleState(this._removeEmptyLines);
         this._removeNewlinesItem.setToggleState(this._removeNewlines);
+        this._extractLinksItem.setToggleState(this._extractLinks);
 
         this._removeEmptyLinesItem.connectObject('toggled', (item) => {
             this._removeEmptyLines = item.state;
@@ -87,6 +92,11 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._removeNewlinesItem.connectObject('toggled', (item) => {
             this._removeNewlines = item.state;
             this._settings.set_boolean('remove-newlines', this._removeNewlines);
+        }, this);
+
+        this._extractLinksItem.connectObject('toggled', (item) => {
+            this._extractLinks = item.state;
+            this._settings.set_boolean('extract-links-on-copy', this._extractLinks);
         }, this);
 
         this._encRowItem = this._createEncryptionRow();
@@ -112,6 +122,10 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             'changed::remove-newlines', () => {
                 this._removeNewlines = this._settings.get_boolean('remove-newlines');
                 this._removeNewlinesItem.setToggleState(this._removeNewlines);
+            },
+            'changed::extract-links-on-copy', () => {
+                this._extractLinks = this._settings.get_boolean('extract-links-on-copy');
+                this._extractLinksItem.setToggleState(this._extractLinks);
             },
             this
         );
@@ -829,14 +843,82 @@ class ClipboardLineCleaner extends PanelMenu.Button {
 
     _startMonitoring() {
         this._clipboardTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
-            if (this._removeEmptyLines || this._removeNewlines || this._hasAnyDocumentEnabled())
+            if (this._removeEmptyLines || this._removeNewlines || this._extractLinks || this._hasAnyDocumentEnabled())
                 this._checkClipboard();
             return GLib.SOURCE_CONTINUE;
         });
     }
 
+    _decodeHtmlEntities(str) {
+        return str
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/&quot;/gi, '"')
+            .replace(/&#39;|&apos;/gi, "'")
+            .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(parseInt(dec, 10)))
+            .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)));
+    }
+
+    _extractLinksFromHtml(plainText, html) {
+        if (!html || !plainText)
+            return plainText;
+        const format = this._settings.get_string('extract-links-format');
+        const anchorRe = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a>/gi;
+        const replacements = [];
+        let match;
+        while ((match = anchorRe.exec(html)) !== null) {
+            const rawHref = this._decodeHtmlEntities((match[1] ?? match[2] ?? match[3] ?? '').trim());
+            if (!/^(https?:\/\/|mailto:)/i.test(rawHref))
+                continue;
+            const cleanHref = rawHref.replace(/^mailto:/i, '');
+            const innerText = this._decodeHtmlEntities(match[4].replace(/<[^>]+>/g, ''))
+                .replace(/\s+/g, ' ')
+                .trim();
+            if (!innerText || innerText.includes(cleanHref) || innerText === rawHref)
+                continue;
+            let formatted;
+            if (format === 'markdown')
+                formatted = `[${innerText}](${rawHref})`;
+            else if (format === 'replace')
+                formatted = cleanHref;
+            else
+                formatted = `${innerText} (${cleanHref})`;
+            replacements.push({ label: innerText, formatted });
+        }
+        if (replacements.length === 0)
+            return plainText;
+
+        let result = plainText;
+        let searchFrom = 0;
+        for (const { label, formatted } of replacements) {
+            const idx = result.indexOf(label, searchFrom);
+            if (idx !== -1) {
+                result = result.slice(0, idx) + formatted + result.slice(idx + label.length);
+                searchFrom = idx + formatted.length;
+            }
+        }
+        return result;
+    }
+
+    _processClipboardPayload(text, html = null) {
+        const withLinks = this._extractLinks ? this._extractLinksFromHtml(text, html) : text;
+        const cleanedText = this._cleanText(withLinks);
+        if (cleanedText !== text) {
+            this._clipboard.set_text(St.ClipboardType.CLIPBOARD, cleanedText);
+            this._lastClipboardText = cleanedText;
+            this._notifyInfo(
+                withLinks !== text
+                    ? _('Extracted links & cleaned clipboard text')
+                    : _('Clipboard text cleaned')
+            );
+        }
+        this._saveToEnabledDocuments(cleanedText);
+    }
+
     _checkClipboard() {
-        this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (clipboard, text) => {
+        this._clipboard.get_text(St.ClipboardType.CLIPBOARD, (_clipboard, text) => {
             if (text && text !== this._lastClipboardText) {
                 this._lastClipboardText = text;
                 if (text.length > 1000000) {
@@ -847,13 +929,23 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                     this._updateEncryptionRowState(text);
                     return;
                 }
-                const cleanedText = this._cleanText(text);
-                if (cleanedText !== text) {
-                    this._clipboard.set_text(St.ClipboardType.CLIPBOARD, cleanedText);
-                    this._lastClipboardText = cleanedText;
-                    this._notifyInfo(_('Clipboard text cleaned'));
+                if (this._extractLinks) {
+                    this._clipboard.get_content(St.ClipboardType.CLIPBOARD, 'text/html', (_cb, bytes) => {
+                        let html = null;
+                        if (bytes) {
+                            try {
+                                const data = bytes.get_data();
+                                if (data && data.length > 0 && data.length <= 2000000)
+                                    html = new TextDecoder('utf-8').decode(data);
+                            } catch (e) {
+                                console.debug(`[ClipboardLineCleaner] HTML decode skipped: ${e.message}`);
+                            }
+                        }
+                        this._processClipboardPayload(text, html);
+                    });
+                } else {
+                    this._processClipboardPayload(text, null);
                 }
-                this._saveToEnabledDocuments(cleanedText);
             }
         });
     }

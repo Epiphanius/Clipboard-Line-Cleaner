@@ -3,6 +3,8 @@
   <schema id="org.gnome.shell.extensions.clipboard-line-cleaner" path="/org/gnome/shell/extensions/clipboard-line-cleaner/">
     <key name="remove-empty-lines" type="b"><default>false</default></key>
     <key name="remove-newlines" type="b"><default>false</default></key>
+    <key name="extract-links-on-copy" type="b"><default>false</default></key>
+    <key name="extract-links-format" type="s"><default>'append'</default></key>
     <key name="silent-mode" type="b"><default>false</default></key>
     <key name="separator-mode" type="s"><default>'newline'</default></key>
     <key name="custom-separator" type="s"><default>'\n---\n'</default></key>

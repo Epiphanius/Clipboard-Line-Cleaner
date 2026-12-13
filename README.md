@@ -76,6 +76,15 @@ Verify the integrity of SHA-256 hash-chained log files (`separator-mode: hash-ch
 python3 examples/verify-hash-chain.py /path/to/log.txt
 ```
 
+### Extract Links on Copy
+
+Enable **Extract links on copy** in the top-bar menu to inspect `text/html` clipboard data from browsers, email clients, and rich-text editors and expand hyperlinked phrases (`<a href="...">`) into plain-text URLs.
+
+Configure the output style under **Preferences > General Behavior > Extracted link format**:
+- **Append URL (default):** `Label (https://example.com)`
+- **Markdown:** `[Label](https://example.com)`
+- **Replace:** `https://example.com`
+
 ## Cryptographic Notice & Dependencies
 
 - **Scope:** Optional cryptographic features include symmetric AES256 clipboard encryption/decryption (for confidentiality) and SHA-256 hash-chaining (for tamper-evident log integrity).

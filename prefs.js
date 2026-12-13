@@ -123,6 +123,26 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         shortcutRow.add_suffix(clearShortcutBtn);
         behaviorGroup.add(shortcutRow);
 
+        const linkFormats = ['append', 'markdown', 'replace'];
+        const linkFormatModel = new Gtk.StringList();
+        linkFormatModel.append(_('Append URL: Text (https://...)'));
+        linkFormatModel.append(_('Markdown: [Text](https://...)'));
+        linkFormatModel.append(_('Replace text with URL only'));
+        const linkFormatRow = new Adw.ComboRow({
+            title: _('Link extraction format'),
+            subtitle: _('How hyperlinks from HTML emails or web pages appear when "Extract links on copy" is enabled'),
+            model: linkFormatModel,
+        });
+        const currentLinkFmt = settings.get_string('extract-links-format');
+        const linkFmtIdx = linkFormats.indexOf(currentLinkFmt);
+        linkFormatRow.set_selected(linkFmtIdx >= 0 ? linkFmtIdx : 0);
+        linkFormatRow.connect('notify::selected', () => {
+            const idx = linkFormatRow.get_selected();
+            if (idx >= 0 && idx < linkFormats.length)
+                settings.set_string('extract-links-format', linkFormats[idx]);
+        });
+        behaviorGroup.add(linkFormatRow);
+
         const separatorGroup = new Adw.PreferencesGroup({
             title: _('Entry Separator'),
             description: _('Choose how new clipboard entries are separated from existing text in your .txt files.'),
