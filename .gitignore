@@ -3,3 +3,4 @@ schemas/gschemas.compiled
 *.sh
 __pycache__/
 *.py[cod]
+*.bak
