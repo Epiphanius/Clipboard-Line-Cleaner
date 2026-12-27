@@ -59,5 +59,70 @@
     </key>
     <key name="encryption-enabled" type="b"><default>false</default></key>
     <key name="encryption-passphrase-mode" type="s"><default>'prompt'</default></key>
+    <key name="doc1-separator-mode" type="s">
+      <default>'newline'</default>
+      <summary>Separator mode for document 1</summary>
+      <description>Entry separator used when saving to document 1 (newline, blank, timestamp, hash-chain, custom).</description>
+    </key>
+    <key name="doc1-custom-separator" type="s">
+      <default>'\n---\n'</default>
+      <summary>Custom separator for document 1</summary>
+      <description>Custom entry separator string used for document 1 when separator mode is custom.</description>
+    </key>
+    <key name="doc1-save-mode" type="s">
+      <default>'auto'</default>
+      <summary>Save mode for document 1</summary>
+      <description>Save behavior for document 1: 'auto' (toggle switch) or 'button' (one-shot save button).</description>
+    </key>
+    <key name="social-custom-url-1" type="s">
+      <default>''</default>
+      <summary>Custom URL for social slot 1</summary>
+      <description>Per-slot custom share URL template for social button 1.</description>
+    </key>
+    <key name="doc2-separator-mode" type="s">
+      <default>'newline'</default>
+      <summary>Separator mode for document 2</summary>
+      <description>Entry separator used when saving to document 2 (newline, blank, timestamp, hash-chain, custom).</description>
+    </key>
+    <key name="doc2-custom-separator" type="s">
+      <default>'\n---\n'</default>
+      <summary>Custom separator for document 2</summary>
+      <description>Custom entry separator string used for document 2 when separator mode is custom.</description>
+    </key>
+    <key name="doc2-save-mode" type="s">
+      <default>'auto'</default>
+      <summary>Save mode for document 2</summary>
+      <description>Save behavior for document 2: 'auto' (toggle switch) or 'button' (one-shot save button).</description>
+    </key>
+    <key name="social-custom-url-2" type="s">
+      <default>''</default>
+      <summary>Custom URL for social slot 2</summary>
+      <description>Per-slot custom share URL template for social button 2.</description>
+    </key>
+    <key name="doc3-separator-mode" type="s">
+      <default>'newline'</default>
+      <summary>Separator mode for document 3</summary>
+      <description>Entry separator used when saving to document 3 (newline, blank, timestamp, hash-chain, custom).</description>
+    </key>
+    <key name="doc3-custom-separator" type="s">
+      <default>'\n---\n'</default>
+      <summary>Custom separator for document 3</summary>
+      <description>Custom entry separator string used for document 3 when separator mode is custom.</description>
+    </key>
+    <key name="doc3-save-mode" type="s">
+      <default>'auto'</default>
+      <summary>Save mode for document 3</summary>
+      <description>Save behavior for document 3: 'auto' (toggle switch) or 'button' (one-shot save button).</description>
+    </key>
+    <key name="social-custom-url-3" type="s">
+      <default>''</default>
+      <summary>Custom URL for social slot 3</summary>
+      <description>Per-slot custom share URL template for social button 3.</description>
+    </key>
+    <key name="app-slot-4" type="s">
+      <default>''</default>
+      <summary>Local application slot 4</summary>
+      <description>Command or desktop entry for the 4th local application button.</description>
+    </key>
   </schema>
 </schemalist>

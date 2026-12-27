@@ -1,3 +1,6 @@
+// Generated with AI for personal use.
+// Do NOT upload to extensions.gnome.org (EGO) unless you understand JavaScript and can maintain this code. An older version is already residing there.
+
 /* extension.js
  *
  * This program is free software: you can redistribute it and/or modify
@@ -134,12 +137,44 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this.menu.addMenuItem(this._docsSepTop);
 
         this._docItems = [];
+        this._docButtonItems = [];
         for (let i = 1; i <= 3; i++) {
             const prefix = `doc${i}`;
             const docSwitch = new PopupMenu.PopupSwitchMenuItem(
                 this._getDocMenuLabel(i),
                 this._settings.get_boolean(`${prefix}-enabled`)
             );
+            const docSaveBtn = new PopupMenu.PopupMenuItem(
+                _(`Save: ${this._getDocMenuLabel(i)}`)
+            );
+            docSaveBtn.connectObject('activate', async () => {
+                const path = this._settings.get_string(`${prefix}-path`).trim();
+                if (!path) {
+                    Main.notify(_('Clipboard Line Cleaner'), _(`Set a .txt file path for Document ${i} first.`));
+                    this._extension.openPreferences();
+                    return;
+                }
+                this._withPreparedClipboardText(true, async (clipText) => {
+                    try {
+                        const decoder = new TextDecoder('utf-8');
+                        const encoder = new TextEncoder();
+                        const savedName = await this._writeToSingleDocument(i, clipText, decoder, encoder, true);
+                        if (savedName && !this._settings.get_boolean('silent-mode'))
+                            Main.notify(_('Clipboard Line Cleaner'), _(`Saved to ${savedName}`));
+                    } catch (e) {
+                        Main.notify(_('Clipboard Line Cleaner'), _(`Save failed: ${e.message}`));
+                    }
+                });
+            }, this);
+            const syncDocSaveMode = () => {
+                const isBtn = this._settings.get_string(`${prefix}-save-mode`) === 'button';
+                const hasPath = Boolean(this._settings.get_string(`${prefix}-path`).trim());
+                docSwitch.visible = hasPath && !isBtn;
+                docSaveBtn.visible = hasPath && isBtn;
+                docSwitch.label.set_text(this._getDocMenuLabel(i));
+                docSaveBtn.label.set_text(_(`Save: ${this._getDocMenuLabel(i)}`));
+            };
+            this._docButtonItems.push({ btn: docSaveBtn, sync: syncDocSaveMode });
 
             docSwitch.connectObject('toggled', (item) => {
                 const path = this._settings.get_string(`${prefix}-path`).trim();
@@ -157,7 +192,14 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                     docSwitch.setToggleState(this._settings.get_boolean(`${prefix}-enabled`));
                 },
                 `changed::${prefix}-path`, () => {
-                    docSwitch.label.set_text(this._getDocMenuLabel(i));
+                    syncDocSaveMode();
+                    this._updateDocumentsVisibility();
+                },
+                `changed::${prefix}-save-mode`, () => {
+                    if (this._settings.get_string(`${prefix}-save-mode`) === 'button' && this._settings.get_boolean(`${prefix}-enabled`)) {
+                        this._settings.set_boolean(`${prefix}-enabled`, false);
+                    }
+                    syncDocSaveMode();
                     this._updateDocumentsVisibility();
                 },
                 `changed::${prefix}-prepend`, () => {
@@ -167,6 +209,8 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             );
 
             this.menu.addMenuItem(docSwitch);
+            this.menu.addMenuItem(docSaveBtn);
+            syncDocSaveMode();
             this._docItems.push(docSwitch);
         }
 
@@ -193,9 +237,13 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             'changed::social-slot-1', () => { this._rebuildSocialRow(); this._updateQuickActionSeparator(); },
             'changed::social-slot-2', () => { this._rebuildSocialRow(); this._updateQuickActionSeparator(); },
             'changed::social-slot-3', () => { this._rebuildSocialRow(); this._updateQuickActionSeparator(); },
+            'changed::social-custom-url-1', () => { this._rebuildSocialRow(); this._updateQuickActionSeparator(); },
+            'changed::social-custom-url-2', () => { this._rebuildSocialRow(); this._updateQuickActionSeparator(); },
+            'changed::social-custom-url-3', () => { this._rebuildSocialRow(); this._updateQuickActionSeparator(); },
             'changed::app-slot-1', () => { this._rebuildAppsRow(); this._updateQuickActionSeparator(); },
             'changed::app-slot-2', () => { this._rebuildAppsRow(); this._updateQuickActionSeparator(); },
             'changed::app-slot-3', () => { this._rebuildAppsRow(); this._updateQuickActionSeparator(); },
+            'changed::app-slot-4', () => { this._rebuildAppsRow(); this._updateQuickActionSeparator(); },
             'changed::custom-script-path', () => { this._rebuildScriptsRow(); this._updateQuickActionSeparator(); },
             'changed::custom-script-2-path', () => { this._rebuildScriptsRow(); this._updateQuickActionSeparator(); },
             'changed::custom-script-3-path', () => { this._rebuildScriptsRow(); this._updateQuickActionSeparator(); },
@@ -263,6 +311,9 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._updateStatsVisibility();
 
         this._settings.connectObject(
+            'changed::doc1-separator-mode', () => { this._refreshDocLabels?.(); },
+            'changed::doc2-separator-mode', () => { this._refreshDocLabels?.(); },
+            'changed::doc3-separator-mode', () => { this._refreshDocLabels?.(); },
             'changed::separator-mode', () => {
                 if (this._docItems) {
                     for (let i = 0; i < this._docItems.length; i++)
@@ -601,8 +652,12 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         for (let i = 1; i <= 3; i++) {
             const id = this._settings.get_string(`social-slot-${i}`).trim();
             const cfg = SOCIAL_CONFIGS[id];
-            if (cfg)
-                slots.push({ label: cfg.label, iconName: cfg.iconName, onClick: () => this._postToSocial(id) });
+            if (cfg) {
+                if (id === 'custom' && !this._settings.get_string(`social-custom-url-${i}`).trim())
+                    continue;
+                const btnLabel = id === 'custom' ? `cust-${i - 1}` : cfg.label;
+                slots.push({ label: btnLabel, iconName: cfg.iconName, onClick: () => this._postToSocial(id, i) });
+            }
         }
         this._populateCompactRow(this._socialRowItem, slots);
     }
@@ -622,7 +677,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
 
     _rebuildAppsRow() {
         const slots = [];
-        for (let i = 1; i <= 3; i++) {
+        for (let i = 1; i <= 4; i++) {
             const desktopId = this._settings.get_string(`app-slot-${i}`).trim();
             if (!desktopId)
                 continue;
@@ -685,6 +740,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
     }
 
     _updateDocumentsVisibility() {
+        this._refreshDocLabels?.();
         let anyConfigured = false;
         for (let i = 1; i <= 3; i++) {
             const hasPath = this._settings.get_string(`doc${i}-path`).trim().length > 0;
@@ -708,7 +764,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             this._socialRowItem.visible || this._appsRowItem.visible || this._scriptsRowItem.visible;
     }
 
-    _postToSocial(platformId) {
+    _postToSocial(platformId, slotIndex = 1) {
         const cfg = SOCIAL_CONFIGS[platformId];
         if (!cfg)
             return;
@@ -731,7 +787,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             } else if (platformId === 'threads') {
                 targetUrl = `https://www.threads.net/intent/post?text=${encoded}`;
             } else if (platformId === 'custom') {
-                const template = this._settings.get_string('social-custom-url').trim();
+                const template = this._settings.get_string(`social-custom-url-${slotIndex}`).trim();
                 if (!/^https?:\/\//i.test(template)) {
                     Main.notify(_('Clipboard Line Cleaner'), _('Please set a valid custom social URL in Preferences'));
                     return;
@@ -824,7 +880,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
     _getDocMenuLabel(index) {
         const prefix = `doc${index}`;
         const path = this._settings.get_string(`${prefix}-path`).trim();
-        const isHashChain = this._settings.get_string('separator-mode') === 'hash-chain';
+        const isHashChain = this._settings.get_string(`${prefix}-separator-mode`) === 'hash-chain';
         const modeTag = isHashChain
             ? _('Blockchain')
             : (this._settings.get_boolean(`${prefix}-prepend`) ? _('Prepend') : _('Append'));
@@ -833,9 +889,14 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         return _(`Doc ${index}: ${GLib.path_get_basename(path)} [${modeTag}]`);
     }
 
+    _refreshDocLabels() {
+        for (const entry of (this._docButtonItems || []))
+            entry.sync();
+    }
+
     _hasAnyDocumentEnabled() {
         for (let i = 1; i <= 3; i++) {
-            if (this._settings.get_boolean(`doc${i}-enabled`))
+            if (this._settings.get_boolean(`doc${i}-enabled`) && this._settings.get_string(`doc${i}-save-mode`) === 'auto')
                 return true;
         }
         return false;
@@ -1170,8 +1231,10 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         return `${trimmedExisting}\n\n${block}\n`;
     }
 
-    _formatEntryWithSeparator(text, existingContent, isPrepend) {
-        const mode = this._settings.get_string('separator-mode');
+    _formatEntryWithSeparator(text, existingContent, isPrepend, docIndex = null) {
+        const mode = docIndex
+            ? this._settings.get_string(`doc${docIndex}-separator-mode`)
+            : this._settings.get_string('separator-mode');
         if (mode === 'hash-chain')
             return this._formatHashChainEntry(text, existingContent);
         if (mode === 'timestamp') {
@@ -1189,21 +1252,26 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         if (!existingContent)
             return text;
         let sep = '\n';
-        if (mode === 'double-newline')
+        if (mode === 'double-newline' || mode === 'blank')
             sep = '\n\n';
-        else if (mode === 'custom')
-            sep = this._settings.get_string('custom-separator').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+        else if (mode === 'custom') {
+            const customSepKey = docIndex ? `doc${docIndex}-custom-separator` : 'custom-separator';
+            sep = this._settings.get_string(customSepKey).replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+        }
         if (isPrepend)
             return `${text}${sep}${existingContent.replace(/^\n+/, '')}`;
         return `${existingContent.replace(/\n+$/, '')}${sep}${text}`;
     }
 
-    async _writeToSingleDocument(index, text, decoder, encoder) {
+    async _writeToSingleDocument(index, text, decoder, encoder, forceManual = false) {
         const prefix = `doc${index}`;
         const enabled = this._settings.get_boolean(`${prefix}-enabled`);
+        const saveMode = this._settings.get_string(`${prefix}-save-mode`);
         const path = this._settings.get_string(`${prefix}-path`).trim();
         const isPrepend = this._settings.get_boolean(`${prefix}-prepend`);
-        if (!enabled || !path)
+        if (!path)
+            return null;
+        if (!forceManual && (!enabled || saveMode !== 'auto'))
             return null;
         if (!path.toLowerCase().endsWith('.txt')) {
             Main.notify(_('Clipboard Line Cleaner'), _(`Skipped Document ${index}: File must be a .txt file.`));
@@ -1227,7 +1295,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
                 throw e;
         }
-        const updatedContent = this._formatEntryWithSeparator(text, existingContent, isPrepend);
+        const updatedContent = this._formatEntryWithSeparator(text, existingContent, isPrepend, index);
         await new Promise((resolve, reject) => {
             file.replace_contents_async(
                 encoder.encode(updatedContent), null, false, Gio.FileCreateFlags.NONE, null,

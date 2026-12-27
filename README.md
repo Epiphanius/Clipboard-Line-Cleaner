@@ -1,89 +1,43 @@
-> **Release Channel Note:** Latest releases (starting with v17) are published directly on [GitHub Releases](https://github.com/Epiphanius/Clipboard-Line-Cleaner/releases).
-
 # Clipboard Line Cleaner
 
-A modular GNOME Shell extension (GNOME 49–51) that automatically cleans copied text and provides an opt-in top-bar control center where only enabled actions appear.
+A modular GNOME Shell extension for cleaning copied text automatically, extracting links, and providing an opt-in top-bar control center for saving, encrypting, sharing, and scripting clipboard contents.
 
-> **Note on Distribution:** Versions up to v15 were published on `extensions.gnome.org`. Starting with **v16**, further development is hosted **exclusively on GitHub** (developed with AI assistance for personal workflow automation and shared here for anyone who finds it useful). See the manual installation instructions below.
+## Features & Panel Layout
 
-### Symmetric GPG Encryption (v17)
+Pinned at the top of the panel menu:
+- **Remove empty lines**
+- **Convert to continuous text**
+- **Extract links on copy** (`Append URL`, `Markdown`, or `Replace`)
 
-Encrypt and decrypt clipboard contents directly from the top-bar menu using symmetric **AES256** (`gpg --batch --yes --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 --armor` / `--decrypt`), delivering the passphrase over an unlinked kernel file descriptor (`FD 3`) without touching disk:
+Optional integrations (displayed in the same order configured in **Preferences**):
+- **Quick-action utilities** (`URLs`, `Print`, `Search`, `Email`)
+- **Symmetric GPG encryption** (AES256 via local `gpg`)
+- **Web Note** quick-open button
+- **Social Media** quick-launch buttons (including per-slot custom URL templates labeled `cust-0` … `cust-2`; empty custom slots stay hidden)
+- **Local Applications** (up to 4 apps in a row; pass via clipboard or temporary `.txt` file)
+- **Inline Find & Replace** (with optional Regex and Redact actions)
+- **Clipboard Status Line** (word & character count)
+- **Custom Bash Scripts**
 
-- **Auto-detecting action button:** Switches automatically between **Encrypt** and **Decrypt** when the clipboard holds an armored `-----BEGIN PGP MESSAGE-----` block.
-- **Three passphrase handling modes** (configured under **Configure... -> Symmetric GPG Encryption**):
-  - **Ask every time (inline entry):** Prompts for a passphrase in the menu and clears the field immediately after use.
-  - **Cache in memory for GNOME session:** Keeps the passphrase in memory for the current GNOME session (`x` button clears it immediately; locking the screen clears it automatically).
-  - **Store in GNOME Keyring:** Saves the passphrase securely via `libsecret` (`GNOME Keyring`) for one-click encryption and decryption.
+## Target Documents (`.txt`)
 
-## Features (v16)
-- **Core Text Cleaning:** Toggle **Remove empty lines** and **Convert to continuous text** (with hyphenation joining) directly from the top-bar menu.
-- **Modular Opt-In UI:** Only configured features appear in the popup menu—unconfigured target documents, disabled utilities, and hidden web note services take zero menu space.
-- **Live Word & Character Counter:** Optional compact status line in the popup menu showing real-time word and character counts for the current clipboard text.
-- **Clipboard Utility Row:** Enable compact buttons for **Email** (`/mailto:`), **URLs** (extract and open up to 5 links), **Print** (open a print-ready preview), and **Search** (DuckDuckGo, Startpage, Google, Brave, Wikipedia, or custom URL).
-- **Local Find, Replace & Redact:** Optional inline **Find** and **Replace** fields with opt-in **Regex (`.*`)** pattern matching and **Redact (`██`)** block-character masking.
-- **Multi-Script & App Launchers:** Configure up to 3 custom Bash/Python scripts (piping cleaned text to `stdin` with argument support), 3 local desktop applications, and 3 social media quick-launch presets with automatic label truncation.
-- **Auto-Save to `.txt` Documents & Blockchain Log:** Append, prepend, or write tamper-evident **SHA-256 hash-chained (`[Blockchain]`)** entries to up to 3 `.txt` files with customizable separators or timestamps.
-- **Flexible Triggers & Silent Mode:** Choose between **Click** or **Hover open / Mouse-out close**, bind a global keyboard shortcut (default `Super+Alt+V`), and enable **Silent mode** to suppress routine notifications.
+Configure up to 3 independent target documents under **Preferences > Target Documents**:
+- **Save mode:** Choose between **Autosave** (panel toggle switch) or **Button save** (one-shot Save button in the panel).
+- **Entry separator:** Choose per document (`Single newline`, `Blank line`, `Timestamp header`, `Hash-chain audit header`, or `Custom separator` supporting `\n` and `\t`).
+- **Direction:** Append to end of file or prepend to top (disabled for hash-chain logs).
 
-## Installation & Updating (GitHub)
-Install directly from GitHub into your local GNOME Shell extensions directory:
+## Helper Example: `clip2sh.sh`
 
- ```bash
- git clone https://github.com/Epiphanius/Clipboard-Line-Cleaner.git \
-    ~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io
- glib-compile-schemas ~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io/schemas/
- gnome-extensions enable clipboard-line-cleaner@epiphanius.github.io
- ```
+`clip2sh.sh` is an optional companion script for turning clipboard text starting with a `#!` shebang into a syntax-verified (`bash -n`) executable script.
 
-To update later:
+- **Default output:** Saves to `~/bin/output.sh`.
+- **Auto-incrementing:** If `output.sh` already exists and no output filename is passed, it automatically counts upward (`output_1.sh`, `output_2.sh`, …).
+- **Custom output:** Append a filename (saved in `~/bin/`), a directory path (uses `output.sh` / `output_x.sh` in that directory), or a full file path when invoking the script in **Preferences > Custom Bash Scripts** (for example: `~/bin/clip2sh.sh /path/to/entry.sh`). To change the default directory permanently, edit `default_dir` inside the script itself.
 
- ```bash
- cd ~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io
- git pull && glib-compile-schemas schemas/
- ```
+## Notes & Maintenance
 
-*Note: Log out and back in (Wayland) or reload GNOME Shell (X11) after installing or updating.*
-
-## Companion Script Example: CherryTree Note Clipper (`examples/clip-to-cherrytree.py`)
-
-This repository includes an example Python script (`examples/clip-to-cherrytree.py`) that appends clipboard text directly into a closed [CherryTree](https://www.giuspen.net/cherrytree/) SQLite (`.ctb`) notebook via Clipboard Line Cleaner's **Custom Script Runners**.
-
-### 1. Setup
-1. Place the script in `~/bin/` and make it executable:
-   ```bash
-   mkdir -p ~/bin
-   cp examples/clip-to-cherrytree.py ~/bin/
-   chmod +x ~/bin/clip-to-cherrytree.py
-   ```
-2. Open `~/bin/clip-to-cherrytree.py` and **enter the path to your CherryTree `.ctb` file** in `DEFAULT_DB` before first use (or pass `-f /path/to/your/file.ctb` as an argument).
-
-### 2. Integration in Clipboard Line Cleaner
-1. Open **Clipboard Line Cleaner → Configure... → Integrations → Custom Script Runners**.
-2. Select `~/bin/clip-to-cherrytree.py` in one of the 3 script slots.
-3. Clipboard Line Cleaner optional arguments:
-   - **No parameter:** Appends the clipboard clip to the **top-level node** of your CherryTree document.
-   - **Node parameter** (e.g., `-n Notes` or `"Research Notes"`): Appends the clipboard clip directly into the **stated node**.
-
-### 3. Usage
-Ensure CherryTree is closed (the script checks for a running `cherrytree` process to prevent SQLIte database locks), copy text, open the top-bar menu, and click your CherryTre script button.
-
-### Hash-Chain Log Verification
-
-Verify the integrity of SHA-256 hash-chained log files (`separator-mode: hash-chain`) using the standalone script in `examples/verify-hash-chain.py`:
-
-```bash
-python3 examples/verify-hash-chain.py /path/to/log.txt
-```
-
-### Extract Links on Copy
-
-Enable **Extract links on copy** in the top-bar menu to inspect `text/html` clipboard data from browsers, email clients, and rich-text editors and expand hyperlinked phrases (`<a href="...">`) into plain-text URLs.
-
-Configure the output style under **Preferences > General Behavior > Extracted link format**:
-- **Append URL (default):** `Label (https://example.com)`
-- **Markdown:** `[Label](https://example.com)`
-- **Replace:** `https://example.com`
+> **AI / EGO Notice:** Generated with AI for personal use.
+> Do NOT upload to extensions.gnome.org (EGO) unless you understand JavaScript and can maintain this code. An older version is already residing there.
 
 ## Cryptographic Notice & Dependencies
 

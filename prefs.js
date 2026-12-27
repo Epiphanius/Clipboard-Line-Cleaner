@@ -1,3 +1,6 @@
+// Generated with AI for personal use.
+// Do NOT upload to extensions.gnome.org (EGO) unless you understand JavaScript and can maintain this code. An older version is already residing there.
+
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import Gdk from 'gi://Gdk';
@@ -143,42 +146,6 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         });
         behaviorGroup.add(linkFormatRow);
 
-        const separatorGroup = new Adw.PreferencesGroup({
-            title: _('Entry Separator'),
-            description: _('Choose how new clipboard entries are separated from existing text in your .txt files.'),
-        });
-        docsPage.add(separatorGroup);
-
-        const modeLabels = new Gtk.StringList();
-        modeLabels.append(_('Single newline'));
-        modeLabels.append(_('Double newline (blank line)'));
-        modeLabels.append(_('Timestamp ([YYYY-MM-DD HH:MM:SS])'));
-        modeLabels.append(_('Hash-chained log (SHA-256 blockchain style)'));
-        modeLabels.append(_('Custom separator'));
-
-        const modeRow = new Adw.ComboRow({
-            title: _('Separator style'),
-            model: modeLabels,
-        });
-
-        const currentMode = settings.get_string('separator-mode');
-        modeRow.set_selected(Math.max(0, SEPARATOR_MODES.indexOf(currentMode)));
-
-        const customRow = new Adw.EntryRow({
-            title: _('Custom separator (use \\n for newline, \\t for tab)'),
-            visible: currentMode === 'custom',
-        });
-        settings.bind('custom-separator', customRow, 'text', Gio.SettingsBindFlags.DEFAULT);
-
-        modeRow.connect('notify::selected', () => {
-            const selectedMode = SEPARATOR_MODES[modeRow.get_selected()] ?? 'newline';
-            settings.set_string('separator-mode', selectedMode);
-            customRow.set_visible(selectedMode === 'custom');
-        });
-
-        separatorGroup.add(modeRow);
-        separatorGroup.add(customRow);
-
         const infoGroup = new Adw.PreferencesGroup({
             title: _('Auto-Save Clipboard to .txt Files'),
             description: _('Only plain text (.txt) files are supported. When enabled, cleaned clipboard text is automatically written to all active documents.'),
@@ -194,13 +161,13 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         });
         window.add(integrationsPage);
 
+        this._buildUtilitiesGroup(integrationsPage, settings);
+        this._buildEncryptionGroup(integrationsPage, settings);
+        this._buildWebNoteGroup(integrationsPage, settings);
         this._buildSocialGroup(integrationsPage, settings);
         this._buildLocalAppsGroup(integrationsPage, window, settings);
-        this._buildCustomScriptGroup(integrationsPage, window, settings);
-        this._buildUtilitiesGroup(integrationsPage, settings);
         this._buildEmailGroup(integrationsPage, settings);
-        this._buildWebNoteGroup(integrationsPage, settings);
-        this._buildEncryptionGroup(integrationsPage, settings);
+        this._buildCustomScriptGroup(integrationsPage, window, settings);
     }
 
     _buildSocialGroup(page, settings) {
@@ -213,13 +180,19 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         const mastodonRow = new Adw.EntryRow({ title: _('Mastodon Instance URL') });
         settings.bind('social-mastodon-instance', mastodonRow, 'text', Gio.SettingsBindFlags.DEFAULT);
 
-        const customSocialRow = new Adw.EntryRow({ title: _('Custom Social URL Template (use {text})') });
-        settings.bind('social-custom-url', customSocialRow, 'text', Gio.SettingsBindFlags.DEFAULT);
+        const customSocialRows = [];
+        for (let i = 1; i <= 3; i++) {
+            const cRow = new Adw.EntryRow({ title: _(`Custom Social URL Template (cust-${i - 1}, use {text})`) });
+            settings.bind(`social-custom-url-${i}`, cRow, 'text', Gio.SettingsBindFlags.DEFAULT);
+            customSocialRows.push(cRow);
+        }
 
         const updateConditionalRows = () => {
             const activeIds = [1, 2, 3].map(i => settings.get_string(`social-slot-${i}`));
             mastodonRow.set_visible(activeIds.includes('mastodon'));
-            customSocialRow.set_visible(activeIds.includes('custom'));
+            for (let j = 0; j < customSocialRows.length; j++) {
+                customSocialRows[j].set_visible(activeIds[j] === 'custom');
+            }
         };
 
         for (let i = 1; i <= 3; i++) {
@@ -241,7 +214,8 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
 
         updateConditionalRows();
         socialGroup.add(mastodonRow);
-        socialGroup.add(customSocialRow);
+        for (const cRow of customSocialRows)
+            socialGroup.add(cRow);
 
         const cleanSocialRow = new Adw.SwitchRow({
             title: _('Clean text before posting'),
@@ -258,7 +232,7 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         });
         page.add(appsGroup);
 
-        for (let i = 1; i <= 3; i++) {
+        for (let i = 1; i <= 4; i++) {
             const key = `app-slot-${i}`;
             const row = new Adw.ActionRow({ title: _(`Application ${i}`) });
 
@@ -665,7 +639,7 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         const group = new Adw.PreferencesGroup({ title: _(`Document ${index}`) });
         page.add(group);
 
-        const enableRow = new Adw.SwitchRow({ title: _('Enable saving to this document') });
+        const enableRow = new Adw.SwitchRow({ title: _('Enable autosave / button save') });
         settings.bind(`${prefix}-enabled`, enableRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         group.add(enableRow);
 
@@ -714,6 +688,48 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
 
         pathRow.add_suffix(browseButton);
         group.add(pathRow);
+        const saveModeModel = new Gtk.StringList();
+        saveModeModel.append(_('Autosave (toggle switch)'));
+        saveModeModel.append(_('Button save (one-shot button)'));
+        const saveModeRow = new Adw.ComboRow({
+            title: _('Save mode'),
+            subtitle: _('Autosave keeps a toggle switch in the panel; Button save shows a Save button'),
+            model: saveModeModel,
+        });
+        const saveModes = ['auto', 'button'];
+        const curSaveMode = settings.get_string(`doc${index}-save-mode`);
+        saveModeRow.set_selected(Math.max(0, saveModes.indexOf(curSaveMode)));
+        saveModeRow.connect('notify::selected', () => {
+            settings.set_string(`doc${index}-save-mode`, saveModes[saveModeRow.get_selected()] ?? 'auto');
+        });
+        group.add(saveModeRow);
+
+        const sepModes = ['newline', 'blank', 'timestamp', 'hash-chain', 'custom'];
+        const sepModel = new Gtk.StringList();
+        sepModel.append(_('Single newline'));
+        sepModel.append(_('Blank line'));
+        sepModel.append(_('Timestamp header'));
+        sepModel.append(_('Hash-chain audit header'));
+        sepModel.append(_('Custom separator'));
+        const sepModeRow = new Adw.ComboRow({
+            title: _('Entry separator'),
+            model: sepModel,
+        });
+        const curSepMode = settings.get_string(`doc${index}-separator-mode`);
+        sepModeRow.set_selected(Math.max(0, sepModes.indexOf(curSepMode)));
+        const customSepRow = new Adw.EntryRow({
+            title: _('Custom separator (use \\n for newline, \\t for tab)'),
+        });
+        settings.bind(`doc${index}-custom-separator`, customSepRow, 'text', Gio.SettingsBindFlags.DEFAULT);
+        customSepRow.set_visible(curSepMode === 'custom');
+        sepModeRow.connect('notify::selected', () => {
+            const sel = sepModes[sepModeRow.get_selected()] ?? 'newline';
+            settings.set_string(`doc${index}-separator-mode`, sel);
+            customSepRow.set_visible(sel === 'custom');
+        });
+        group.add(sepModeRow);
+        group.add(customSepRow);
+
 
         const modeRow = new Adw.SwitchRow({
             title: _('Prepend to top of file'),
@@ -721,14 +737,14 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
         });
         settings.bind(`${prefix}-prepend`, modeRow, 'active', Gio.SettingsBindFlags.DEFAULT);
         const syncPrependSensitivity = () => {
-            const isHashChain = settings.get_string('separator-mode') === 'hash-chain';
+            const isHashChain = settings.get_string(`doc${index}-separator-mode`) === 'hash-chain';
             modeRow.set_sensitive(!isHashChain);
             modeRow.set_subtitle(isHashChain
                 ? _('Disabled in Hash-chained (Blockchain) mode — entries always append chronologically')
                 : _('Off: Append to end of file  |  On: Prepend to beginning of file'));
         };
         syncPrependSensitivity();
-        settings.connect('changed::separator-mode', syncPrependSensitivity);
+        settings.connect(`changed::doc${index}-separator-mode`, syncPrependSensitivity);
         group.add(modeRow);
     }
 
