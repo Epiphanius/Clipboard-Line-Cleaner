@@ -23,6 +23,7 @@ import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
+import GioUnix from 'gi://GioUnix';
 import Secret from 'gi://Secret';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -355,10 +356,16 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 if (!this.menu.isOpen && !this._hoverOpenTimeoutId) {
                     this._hoverOpenTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 150, () => {
                         this._hoverOpenTimeoutId = null;
-                        if (this._settings.get_string('menu-trigger-mode') === 'hover' &&
-                            this.hover && !this.menu.isOpen) {
+                        if (this._settings && this.menu &&
+                            this._settings.get_string('menu-trigger-mode') === 'hover' &&
+                            this.hover && !this.menu.isOpen && !this._inMenuOpen) {
+                            this._inMenuOpen = true;
                             this._openedByHover = true;
-                            this.menu.open(false);
+                            try {
+                                this.menu.open(false);
+                            } finally {
+                                this._inMenuOpen = false;
+                            }
                         }
                         return GLib.SOURCE_REMOVE;
                     });
@@ -390,7 +397,10 @@ class ClipboardLineCleaner extends PanelMenu.Button {
     }
 
     vfunc_event(event) {
-        if (this._settings.get_string('menu-trigger-mode') === 'hover') {
+        if (this._inVfuncEvent)
+            return Clutter.EVENT_PROPAGATE;
+        if (this._settings && this.menu &&
+            this._settings.get_string('menu-trigger-mode') === 'hover') {
             const type = event.type();
             if ((type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.TOUCH_BEGIN) &&
                 this.menu.isOpen && this._openedByHover) {
@@ -398,7 +408,12 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 return Clutter.EVENT_STOP;
             }
         }
-        return super.vfunc_event(event);
+        this._inVfuncEvent = true;
+        try {
+            return Clutter.EVENT_PROPAGATE;
+        } finally {
+            this._inVfuncEvent = false;
+        }
     }
 
     _cancelHoverOpenTimer() {
@@ -681,7 +696,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             const desktopId = this._settings.get_string(`app-slot-${i}`).trim();
             if (!desktopId)
                 continue;
-            const appInfo = Gio.DesktopAppInfo.new(desktopId);
+            const appInfo = (GioUnix.DesktopAppInfo ?? Gio.DesktopAppInfo).new(desktopId);
             const displayName = appInfo ? appInfo.get_display_name() : desktopId.replace(/\.desktop$/i, '');
             slots.push({
                 label: displayName,
@@ -808,7 +823,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
     }
 
     _launchLocalApp(desktopId) {
-        const appInfo = Gio.DesktopAppInfo.new(desktopId);
+        const appInfo = (GioUnix.DesktopAppInfo ?? Gio.DesktopAppInfo).new(desktopId);
         if (!appInfo) {
             Main.notify(_('Clipboard Line Cleaner'), _(`Application not found: ${desktopId}`));
             return;

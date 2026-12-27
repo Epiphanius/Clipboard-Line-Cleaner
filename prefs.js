@@ -5,6 +5,7 @@ import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
+import GioUnix from 'gi://GioUnix';
 import Secret from 'gi://Secret';
 
 const CLC_SECRET_SCHEMA = new Secret.Schema(
@@ -242,7 +243,7 @@ export default class ClipboardLineCleanerPreferences extends ExtensionPreference
                     row.set_subtitle(_('Not set'));
                     return;
                 }
-                const info = Gio.DesktopAppInfo.new(desktopId);
+                const info = (GioUnix.DesktopAppInfo ?? Gio.DesktopAppInfo).new(desktopId);
                 row.set_subtitle(info ? `${info.get_display_name()} (${desktopId})` : desktopId);
             };
             updateSubtitle();
