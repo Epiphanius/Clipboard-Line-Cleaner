@@ -9,7 +9,8 @@ Install directly from GitHub into your local GNOME Shell extensions directory:
 ```bash
 git clone https://github.com/Epiphanius/Clipboard-Line-Cleaner.git \
   ~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io
-glib-compile-schemas ~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io/schemas/e-extensions enable clipboard-line-cleaner@epiphanius.github.io
+glib-compile-schemas ~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io/schemas/
+gnome-extensions enable clipboard-line-cleaner@epiphanius.github.io
  ```
 Log out and back in (Wayland) or reload GNOME Shell (X11: Alt+F2 → r), then enable it:
 
