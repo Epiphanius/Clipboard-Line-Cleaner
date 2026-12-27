@@ -2,6 +2,28 @@
 
 A modular GNOME Shell extension for cleaning copied text automatically, extracting links, and providing an opt-in top-bar control center for saving, encrypting, sharing, and scripting clipboard contents.
 
+## Installation & Updating (GitHub)
+
+Install directly from GitHub into your local GNOME Shell extensions directory:
+
+```bash
+git clone https://github.com/Epiphanius/Clipboard-Line-Cleaner.git \
+  ~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io
+glib-compile-schemas ~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io/schemas/e-extensions enable clipboard-line-cleaner@epiphanius.github.io
+ ```
+Log out and back in (Wayland) or reload GNOME Shell (X11: Alt+F2 → r), then enable it:
+
+Bash
+gnome-extensions enable clipboard-line-cleaner@epiphanius.github.io
+
+To update later:
+Bash
+
+cd ~/.local/share/gnome-shell/extensions/clipboard-line-cleaner@epiphanius.github.io
+git pull && glib-compile-schemas schemas/
+
+*Note: Log out and back in (Wayland) or reload GNOME Shell (X11) after installing or updating.*
+
 ## Features & Panel Layout
 
 Pinned at the top of the panel menu:
