@@ -2,6 +2,13 @@
 
 A modular GNOME Shell extension for cleaning copied text automatically, extracting links, and providing an opt-in top-bar control center for saving, encrypting, sharing, and scripting clipboard contents.
 
+## What's New in v20
+- **Collapsible Documents submenu:** Configured documents (Doc 1–3) now sit inside a single **Documents** submenu (showing an active count like `Documents (1 auto)` when auto-save is enabled) to keep the panel menu compact.
+- **Safer temp files:** Clipboard temp files created for *Print preview* and *Open in app* are now written with `0600` permissions (readable/writable only by your user).
+- **Serialized document saves:** Added a per-file async write queue so auto-save polling and manual **Save** clicks cannot race or drop entries.
+- **Predictable regex replace:** Simplified search/replace to a single pass that treats replacements as literal text by default (avoiding accidental `$&` / `$1` expansion).
+- **Cleanup:** Cancelled pending menu timers on destroy, removed an unused label, and used explicit `connectObject` handlers.
+
 ## Installation & Updating (GitHub)
 
 Install directly from GitHub into your local GNOME Shell extensions directory:

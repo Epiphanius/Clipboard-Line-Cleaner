@@ -3,20 +3,20 @@
 
 /* extension.js
  *
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 2 of the License, or
- * (at your option) any later version.
+- This program is free software: you can redistribute it and/or modify
+- it under the terms of the GNU General Public License as published by
+- the Free Software Foundation, either version 2 of the License, or
+- (at your option) any later version.
  *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+- This program is distributed in the hope that it will be useful,
+- but WITHOUT ANY WARRANTY; without even the implied warranty of
+- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+- GNU General Public License for more details.
  *
- * You should have received a copy of the GNU General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+- You should have received a copy of the GNU General Public License
+- along with this program.  If not, see <http://www.gnu.org/licenses/>.
  *
- * SPDX-License-Identifier: GPL-2.0-or-later
+- SPDX-License-Identifier: GPL-2.0-or-later
  */
 import St from 'gi://St';
 import Clutter from 'gi://Clutter';
@@ -61,6 +61,9 @@ class ClipboardLineCleaner extends PanelMenu.Button {
     _init(extension) {
         this._extension = extension;
         super._init(0.0, _('Clipboard Line Cleaner'));
+
+        this._saveQueues = new Map();
+        this._encRefreshTimeoutId = null;
 
         const icon = new St.Icon({
             icon_name: 'edit-clear-symbolic',
@@ -137,6 +140,9 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._docsSepTop = new PopupMenu.PopupSeparatorMenuItem();
         this.menu.addMenuItem(this._docsSepTop);
 
+        this._docsSubMenu = new PopupMenu.PopupSubMenuMenuItem(_('Documents'));
+        this.menu.addMenuItem(this._docsSubMenu);
+
         this._docItems = [];
         this._docButtonItems = [];
         for (let i = 1; i <= 3; i++) {
@@ -191,6 +197,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             this._settings.connectObject(
                 `changed::${prefix}-enabled`, () => {
                     docSwitch.setToggleState(this._settings.get_boolean(`${prefix}-enabled`));
+                    this._updateDocumentsVisibility();
                 },
                 `changed::${prefix}-path`, () => {
                     syncDocSaveMode();
@@ -209,8 +216,8 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 this
             );
 
-            this.menu.addMenuItem(docSwitch);
-            this.menu.addMenuItem(docSaveBtn);
+            this._docsSubMenu.menu.addMenuItem(docSwitch);
+            this._docsSubMenu.menu.addMenuItem(docSaveBtn);
             syncDocSaveMode();
             this._docItems.push(docSwitch);
         }
@@ -299,14 +306,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             y_align: Clutter.ActorAlign.CENTER,
             style_class: 'clc-stats-label',
         });
-        this._statsCompanionLabel = new St.Label({
-            text: '',
-            x_align: Clutter.ActorAlign.END,
-            y_align: Clutter.ActorAlign.CENTER,
-            style_class: 'clc-stats-label',
-        });
         statsBox.add_child(this._wordCountLabel);
-        statsBox.add_child(this._statsCompanionLabel);
         this._statsMenuItem.add_child(statsBox);
         this.menu.addMenuItem(this._statsMenuItem);
         this._updateStatsVisibility();
@@ -343,6 +343,38 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._clipboardTimeoutId = null;
         this._lastClipboardText = '';
         this._startMonitoring();
+    }
+
+    _writePrivateTempFile(template, content) {
+        const [fd, tmpPath] = GLib.file_open_tmp(template);
+        GLib.close(fd);
+        GLib.file_set_contents_full(
+            tmpPath,
+            content,
+            GLib.FileSetContentsFlags.NONE,
+            0o600
+        );
+        return tmpPath;
+    }
+
+    _enqueueFileWrite(filePath, taskFn) {
+        const prev = this._saveQueues.get(filePath) ?? Promise.resolve();
+        const next = prev
+            .catch(() => {})
+            .then(() => taskFn())
+            .finally(() => {
+                if (this._saveQueues.get(filePath) === next)
+                    this._saveQueues.delete(filePath);
+            });
+        this._saveQueues.set(filePath, next);
+        return next;
+    }
+
+    _cancelEncRefreshTimer() {
+        if (this._encRefreshTimeoutId) {
+            GLib.source_remove(this._encRefreshTimeoutId);
+            this._encRefreshTimeoutId = null;
+        }
     }
 
     _setupMenuTriggerBehavior() {
@@ -383,7 +415,9 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             if (isOpen) {
                 this._updateEncryptionRowState();
                 this._refreshWordCount();
-                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+                this._cancelEncRefreshTimer();
+                this._encRefreshTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 50, () => {
+                    this._encRefreshTimeoutId = null;
                     if (this.menu && this.menu.isOpen)
                         this._updateEncryptionRowState();
                     return GLib.SOURCE_REMOVE;
@@ -391,6 +425,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             } else {
                 this._openedByHover = false;
                 this._cancelHoverOpenTimer();
+                this._cancelEncRefreshTimer();
                 this._lastHoverCloseTime = GLib.get_monotonic_time();
             }
         }, this);
@@ -453,15 +488,15 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             style_class: 'clc-sr-entry',
         });
 
-        this._findEntry.clutter_text.connect('text-changed', () => {
+        this._findEntry.clutter_text.connectObject('text-changed', () => {
             this._settings.set_string('search-replace-find', this._findEntry.get_text());
-        });
-        this._replaceEntry.clutter_text.connect('text-changed', () => {
+        }, this);
+        this._replaceEntry.clutter_text.connectObject('text-changed', () => {
             this._settings.set_string('search-replace-with', this._replaceEntry.get_text());
-        });
-        this._replaceEntry.clutter_text.connect('activate', () => {
+        }, this);
+        this._replaceEntry.clutter_text.connectObject('activate', () => {
             this._applySearchReplace();
-        });
+        }, this);
 
         const applyBtn = new St.Button({
             style_class: 'button clc-mini-btn',
@@ -481,25 +516,25 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             y_align: Clutter.ActorAlign.CENTER,
         }));
         applyBtn.set_child(inner);
-        applyBtn.connect('clicked', () => this._applySearchReplace());
+        applyBtn.connectObject('clicked', () => this._applySearchReplace(), this);
 
         this._regexToggleBtn = new St.Button({
             style_class: 'button clc-mini-btn clc-toggle-btn',
             can_focus: true,
             label: '.*',
         });
-        this._regexToggleBtn.connect('clicked', () => {
+        this._regexToggleBtn.connectObject('clicked', () => {
             const next = !this._settings.get_boolean('search-replace-regex-active');
             this._settings.set_boolean('search-replace-regex-active', next);
             this._syncRegexButtonStyle();
-        });
+        }, this);
 
         this._redactBtn = new St.Button({
             style_class: 'button clc-mini-btn',
             can_focus: true,
             label: '██',
         });
-        this._redactBtn.connect('clicked', () => this._applySearchReplace(true));
+        this._redactBtn.connectObject('clicked', () => this._applySearchReplace(true), this);
 
         box.add_child(this._findEntry);
         box.add_child(this._regexToggleBtn);
@@ -577,12 +612,9 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             let updated = text;
 
             if (useRegex) {
-                updated = text.replace(regex, (...args) => {
+                updated = text.replace(regex, (match) => {
                     count++;
-                    const match = args[0];
-                    if (redactMode)
-                        return '█'.repeat(match.length);
-                    return match.replace(new RegExp(findStr), replaceStr);
+                    return redactMode ? '█'.repeat(match.length) : replaceStr;
                 });
             } else {
                 const parts = text.split(findStr);
@@ -757,11 +789,22 @@ class ClipboardLineCleaner extends PanelMenu.Button {
     _updateDocumentsVisibility() {
         this._refreshDocLabels?.();
         let anyConfigured = false;
+        let autoEnabledCount = 0;
         for (let i = 1; i <= 3; i++) {
             const hasPath = this._settings.get_string(`doc${i}-path`).trim().length > 0;
-            this._docItems[i - 1].visible = hasPath;
-            if (hasPath)
+            const isBtn = this._settings.get_string(`doc${i}-save-mode`) === 'button';
+            if (hasPath) {
                 anyConfigured = true;
+                if (!isBtn && this._settings.get_boolean(`doc${i}-enabled`))
+                    autoEnabledCount++;
+            }
+        }
+        if (this._docsSubMenu) {
+            this._docsSubMenu.visible = anyConfigured;
+            const label = autoEnabledCount > 0
+                ? _(`Documents (${autoEnabledCount} auto)`)
+                : _('Documents');
+            this._docsSubMenu.label.set_text(label);
         }
         this._docsSepTop.visible = anyConfigured;
         this._docsSepBottom.visible = anyConfigured;
@@ -832,9 +875,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
         this._withPreparedClipboardText(this._settings.get_boolean('app-clean-first'), (preparedText) => {
             try {
                 if (passAsFile) {
-                    const [fd, tmpPath] = GLib.file_open_tmp('clc-clip-XXXXXX.txt');
-                    GLib.close(fd);
-                    GLib.file_set_contents(tmpPath, preparedText);
+                    const tmpPath = this._writePrivateTempFile('clc-clip-XXXXXX.txt', preparedText);
                     appInfo.launch([Gio.File.new_for_path(tmpPath)], null);
                     this._notifyInfo(_(`Opened text file in ${appInfo.get_display_name()}`));
                 } else {
@@ -1104,9 +1145,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
     _printClipboardPreview() {
         this._withPreparedClipboardText(true, (preparedText) => {
             try {
-                const [fd, tmpPath] = GLib.file_open_tmp('clc-print-preview-XXXXXX.txt');
-                GLib.close(fd);
-                GLib.file_set_contents(tmpPath, preparedText);
+                const tmpPath = this._writePrivateTempFile('clc-print-preview-XXXXXX.txt', preparedText);
                 const uri = Gio.File.new_for_path(tmpPath).get_uri();
                 Gio.AppInfo.launch_default_for_uri(uri, null);
                 this._notifyInfo(_('Opened print-ready preview — press Ctrl+P to print'));
@@ -1209,7 +1248,8 @@ class ClipboardLineCleaner extends PanelMenu.Button {
                 .join('\n');
         }
         if (this._removeNewlines) {
-            cleaned = cleaned.replace(/[-­\-]\s*\r?\n\s*/g, '');
+            // Strip ASCII hyphen or soft hyphen (\u00AD) at line breaks to dehyphenate wrapped words
+            cleaned = cleaned.replace(/[-\u00AD]\s*\r?\n\s*/g, '');
             cleaned = cleaned.replace(/\r?\n/g, ' ');
             cleaned = cleaned.replace(/\s+/g, ' ').trim();
         }
@@ -1292,39 +1332,41 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             Main.notify(_('Clipboard Line Cleaner'), _(`Skipped Document ${index}: File must be a .txt file.`));
             return null;
         }
-        const file = Gio.File.new_for_path(path);
-        let existingContent = '';
-        try {
-            const [bytes] = await new Promise((resolve, reject) => {
-                file.load_contents_async(null, (source, res) => {
-                    try {
-                        const [ok, contents] = source.load_contents_finish(res);
-                        resolve([ok ? contents : new Uint8Array()]);
-                    } catch (err) {
-                        reject(err);
-                    }
+        return this._enqueueFileWrite(path, async () => {
+            const file = Gio.File.new_for_path(path);
+            let existingContent = '';
+            try {
+                const [bytes] = await new Promise((resolve, reject) => {
+                    file.load_contents_async(null, (source, res) => {
+                        try {
+                            const [ok, contents] = source.load_contents_finish(res);
+                            resolve([ok ? contents : new Uint8Array()]);
+                        } catch (err) {
+                            reject(err);
+                        }
+                    });
                 });
-            });
-            existingContent = decoder.decode(bytes);
-        } catch (e) {
-            if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
-                throw e;
-        }
-        const updatedContent = this._formatEntryWithSeparator(text, existingContent, isPrepend, index);
-        await new Promise((resolve, reject) => {
-            file.replace_contents_async(
-                encoder.encode(updatedContent), null, false, Gio.FileCreateFlags.NONE, null,
-                (source, res) => {
-                    try {
-                        source.replace_contents_finish(res);
-                        resolve();
-                    } catch (err) {
-                        reject(err);
+                existingContent = decoder.decode(bytes);
+            } catch (e) {
+                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                    throw e;
+            }
+            const updatedContent = this._formatEntryWithSeparator(text, existingContent, isPrepend, index);
+            await new Promise((resolve, reject) => {
+                file.replace_contents_async(
+                    encoder.encode(updatedContent), null, false, Gio.FileCreateFlags.NONE, null,
+                    (source, res) => {
+                        try {
+                            source.replace_contents_finish(res);
+                            resolve();
+                        } catch (err) {
+                            reject(err);
+                        }
                     }
-                }
-            );
+                );
+            });
+            return GLib.path_get_basename(path);
         });
-        return GLib.path_get_basename(path);
     }
 
     async _saveToEnabledDocuments(text) {
@@ -1381,30 +1423,30 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             style_class: 'clc-pass-entry',
         });
         this._passEntry.clutter_text.set_password_char('\u25cf');
-        this._passEntry.clutter_text.connect('activate', () => {
+        this._passEntry.clutter_text.connectObject('activate', () => {
             this._runClipboardCrypto();
-        });
+        }, this);
 
         this._encActionBtn = new St.Button({
             style_class: 'button clc-mini-btn',
             can_focus: true,
             label: _('Encrypt'),
         });
-        this._encActionBtn.connect('clicked', () => {
+        this._encActionBtn.connectObject('clicked', () => {
             this._runClipboardCrypto();
-        });
+        }, this);
 
         this._encClearBtn = new St.Button({
             style_class: 'button clc-mini-btn',
             can_focus: true,
             label: 'x',
         });
-        this._encClearBtn.connect('clicked', () => {
+        this._encClearBtn.connectObject('clicked', () => {
             this._sessionPassphrase = null;
             this._passEntry.set_text('');
             this._updateEncryptionRowState();
             this._notifyInfo(_('Cleared cached session passphrase'));
-        });
+        }, this);
 
         box.add_child(this._passEntry);
         box.add_child(this._encActionBtn);
@@ -1571,6 +1613,7 @@ class ClipboardLineCleaner extends PanelMenu.Button {
             item.disconnectObject(this);
         this._cancelHoverOpenTimer();
         this._cancelHoverCloseTimer();
+        this._cancelEncRefreshTimer();
         this.disconnectObject(this);
         this.menu.box.disconnectObject(this);
         this.menu.disconnectObject(this);
